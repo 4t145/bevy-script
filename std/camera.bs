@@ -1,0 +1,10 @@
+// Standard library — Bevy camera components.
+//
+// `Camera2d` / `Camera3d` mirror `bevy`'s camera marker components. Both are
+// (effectively) field-less to the script — spawning one pulls in its required
+// components (Camera, Projection, …) via bevy's `#[require(..)]`, activating the
+// render pipeline. The host binds them to the real `bevy::Camera2d`/`Camera3d`.
+
+#[component] struct Camera2d {}
+
+#[component] struct Camera3d {}

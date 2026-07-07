@@ -1,0 +1,21 @@
+enum State { Idle, Running, Dead }
+
+#[component] struct Unit { state: State, hp: f32 }
+
+system advance(
+    query q { u: &mut Unit },
+) {
+    for p in q {
+        match p.u.state {
+            State::Idle => {
+                p.u.state = State::Running;
+            }
+            State::Running => {
+                if p.u.hp < 1.0 {
+                    p.u.state = State::Dead;
+                }
+            }
+            State::Dead => {}
+        }
+    }
+}

@@ -1,0 +1,6 @@
+target
+Cargo.lock
+
+# Editor tooling / experiments (not part of the language project)
+tree-sitter-bevyscript
+zed-bevyscript

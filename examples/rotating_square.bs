@@ -1,0 +1,44 @@
+// A rotating colored square, entirely script-driven. Spawns a 2D camera to
+// activate rendering and a `Sprite` (a solid quad, no texture needed) with a
+// `custom_size`. Each frame the `rotate` system advances an angle and rewrites
+// the Sprite's `Transform.rotation` (a Z-axis quaternion), so the square spins.
+//
+// Run: bs-run --window examples/rotating_square.bs   (built with `--features window`)
+//
+// Camera2d/Sprite/Transform all come from the std prelude — no hand-written
+// declarations.
+
+#[resource] struct Spin { angle: f32 }
+
+system setup(cmds: Commands) {
+    cmds.spawn(Camera2d {});
+    cmds.spawn(Sprite {
+        color: Color::Srgba(Srgba { red: 0.2, green: 0.7, blue: 0.9, alpha: 1.0 }),
+        custom_size: Some(Vec2 { x: 160.0, y: 160.0 }),
+        ..default()
+    });
+}
+
+// A Z-axis rotation of `a` radians is the quaternion (0, 0, sin(a/2), cos(a/2)).
+// The query includes `&Sprite` so it matches ONLY the sprite, not the camera —
+// the camera also has a Transform, and rotating it would cancel the visible spin.
+system rotate(
+    resource mut spin: Spin,
+    query q { s: &Sprite, t: &mut Transform },
+) {
+    spin.angle = spin.angle + 0.03;
+    let half: f32 = spin.angle * 0.5;
+    for p in q {
+        p.t.rotation = Quat { x: 0.0, y: 0.0, z: half.sin(), w: half.cos() };
+    }
+}
+
+plugin Scene {
+    register component Camera2d;
+    register component Sprite;
+    register component Transform;
+    register resource Spin;
+    init resource Spin;
+    schedule Startup { system setup; }
+    schedule Update { system rotate; }
+}

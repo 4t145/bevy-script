@@ -1,0 +1,112 @@
+// Stress test for grammar — exercise all new features
+// (tuples, turbofish, ranges, indexing, patterns, format!, static methods,
+//  single-field tuple, struct patterns, wildcard, references, deref, etc.)
+
+// --- single-field tuple component (newtype) ---
+#[component] struct Wrapper(f32);
+#[component] struct Marker;            // unit component
+
+// --- value (default via impl Default for Point) ---
+struct Point {
+    x: f32,
+    y: f32,
+}
+
+// --- enum with tuple variants (including single-field) ---
+enum Shape {
+    Circle(f32),
+    Rect(f32, f32),
+    Line(Point, Point),
+    Empty,
+}
+
+// --- resource with Option ---
+#[resource] struct Config {
+    name: String,
+    fallback: ?f32,
+}
+
+// --- trait with default impl and static method ---
+interface Drawable {
+    fn draw(&self);
+    fn area(&self) -> f32 { 0.0 }
+    fn new(x: f32, y: f32) -> Self;       // static (no receiver) — checker enforces non-trait use
+}
+
+// --- impl with for ---
+impl Point {
+    fn draw(&self) { }
+    fn area(&self) -> f32 { self.x * self.y }
+}
+
+// --- inherent impl with static method ---
+impl Point {
+    fn origin() -> Point { Point { x: 0.0, y: 0.0 } }
+    fn from_xy(x: f32, y: f32) -> Point { Point { x: x, y: y } }
+}
+
+// --- free fn with patterns in let ---
+fn build(p: Point) -> f32 {
+    let (a, b) = (p.x, p.y);
+    let Point { x, y } = p;
+    a * b
+}
+
+// --- free fn with references and deref ---
+fn read_point(p: &Point) -> f32 {
+    let copy: Point = *p;
+    copy.x
+}
+
+fn modify_point(p: &mut Point) {
+    p.x = 99.0;
+    *p = Point { x: 1.0, y: 2.0 };
+}
+
+// --- system exercising iteration, indexing, ranges, turbofish ---
+system check_features (
+    query items {
+        pos: &mut Point,
+        kind: &Shape,
+        entity: Entity,
+    } where !Marker,
+    cmds: Commands,
+) {
+    // tuple expression + destructuring
+    let (a, b) = (1.0, 2.0);
+    let unit = ();
+
+    // turbofish in method call — `entity` is now a field on the query item
+    cmds.entity(items.entity).insert::[Marker]();
+
+    // turbofish in path call (associated fn)
+    let p = Point::from_xy(1.0, 2.0);
+
+    // ranges
+    let mut sum = 0;
+    for i in 0..10 {
+        sum += i;
+    }
+    for i in 0..=5 {
+        sum += i;
+    }
+
+    // collection indexing
+    let xs = vec!(1, 2, 3);
+    let first = xs[0];
+
+    // struct pattern + wildcard + tuple pattern
+    let label = match items.kind {
+        Shape::Circle(r) => r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Line(_, _) => 0.0,
+        Shape::Empty => 0.0,
+        _ => -1.0,
+    };
+
+    // format! macro
+    log::info(format!("sum={} label={}", sum, label));
+
+    // method call chain with turbofish — field access on query item
+    items.pos.x = xs[0];
+}

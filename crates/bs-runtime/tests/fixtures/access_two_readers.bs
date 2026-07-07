@@ -1,0 +1,5 @@
+#[component] struct Health { value: f32 }
+#[component] struct Dead;
+
+system r1(query q { hp: &Health }) { }
+system r2(query q { hp: &Health }) { }

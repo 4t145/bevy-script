@@ -1,0 +1,24 @@
+// Standard library — iteration interfaces.
+//
+// These interfaces define the duck-typed protocol for iterating over values.
+// The type checker uses them to determine element types in `for` loops:
+//
+//   for x in iterable { ... }
+//
+// expands to:
+//   1. iterable.into_iter() → impl Iterator[Item]
+//   2. iterator.next() → Option[Item]
+//   3. Item is the element type bound to `x`
+//
+// Any type with an `into_iter` method returning an Iterator is iterable.
+// Any type with a `next(&mut self) → Option[Item]` method is an Iterator.
+//
+// Range types implement both (a Range is its own iterator, like Rust).
+
+interface IntoIterator[Item] {
+    fn into_iter(self) -> impl Iterator[Item];
+}
+
+interface Iterator[Item] {
+    fn next(&mut self) -> Option[Item];
+}

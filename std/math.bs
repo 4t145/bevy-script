@@ -1,0 +1,21 @@
+// Standard library — Bevy math types (glam via bevy_math).
+//
+// Declared as ordinary structs whose fields mirror `glam` 1:1, so scripts
+// construct and access them exactly like the Rust types:
+//
+//   let v = Vec3 { x: 1.0, y: 2.0, z: 3.0 };
+//   v.x = v.x + 1.0;
+//
+// They flow through the same dynamic-struct machinery as user structs when
+// used as component fields.
+//
+// Matrix types are struct-of-vector, mirroring glam: each column is a vector.
+
+struct Vec2 { x: f32, y: f32 }
+struct Vec3 { x: f32, y: f32, z: f32 }
+struct Vec4 { x: f32, y: f32, z: f32, w: f32 }
+struct Quat { x: f32, y: f32, z: f32, w: f32 }
+
+struct Mat2 { x_axis: Vec2, y_axis: Vec2 }
+struct Mat3 { x_axis: Vec3, y_axis: Vec3, z_axis: Vec3 }
+struct Mat4 { x_axis: Vec4, y_axis: Vec4, z_axis: Vec4, w_axis: Vec4 }

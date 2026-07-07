@@ -1,0 +1,19 @@
+#[component] struct Health { value: f32 }
+#[component] struct Armor { amount: f32 }
+
+system apply_wear(
+    query q {
+        hp: &mut Health,
+        ar: &Armor,
+        entity: Entity,
+    },
+) {
+    for p in q {
+        let dmg: f32 = p.ar.amount;
+        if p.hp.value < dmg {
+            p.hp.value = 0.0;
+        } else {
+            p.hp.value = p.hp.value - dmg;
+        }
+    }
+}

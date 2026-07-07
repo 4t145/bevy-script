@@ -1,0 +1,14 @@
+// Standard library — String methods.
+
+impl String {
+    #[intrinsic] fn len(&self) -> u32;
+    #[intrinsic] fn is_empty(&self) -> bool;
+    #[intrinsic] fn contains(&self, needle: String) -> bool;
+    #[intrinsic] fn starts_with(&self, prefix: String) -> bool;
+    #[intrinsic] fn ends_with(&self, suffix: String) -> bool;
+    #[intrinsic] fn to_uppercase(&self) -> String;
+    #[intrinsic] fn to_lowercase(&self) -> String;
+    #[intrinsic] fn trim(&self) -> String;
+    #[intrinsic] fn trim_start(&self) -> String;
+    #[intrinsic] fn trim_end(&self) -> String;
+}

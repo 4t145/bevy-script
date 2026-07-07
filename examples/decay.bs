@@ -1,0 +1,31 @@
+// A self-contained headless script: seed entities in Startup, then decay their
+// health every Update tick. Run with `bs-run examples/decay.bs <frames>`.
+
+#[component] struct Health { value: f32 }
+#[resource] struct Config { falloff: f32 }
+
+system setup(cmds: Commands) {
+    cmds.spawn(Health { value: 100.0 });
+    cmds.spawn(Health { value: 50.0 });
+}
+
+system decay(
+    resource cfg: Config,
+    query q { hp: &mut Health },
+) {
+    for p in q {
+        p.hp.value = p.hp.value - cfg.falloff;
+    }
+}
+
+plugin Game {
+    register component Health;
+    register resource Config;
+    init resource Config;
+    schedule Startup {
+        system setup;
+    }
+    schedule Update {
+        system decay;
+    }
+}

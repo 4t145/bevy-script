@@ -1,0 +1,81 @@
+// BevyScript standard library — root module.
+//
+// This file re-exports all standard library sub-modules. The compiler
+// loads `lib.bs` as the prelude; user scripts implicitly have access
+// to all names declared here.
+//
+// Sub-modules:
+//   - primitives: f32, f64, i32, i64, u32, u64 methods
+//   - string:     String methods
+//   - vec:        Vec[T] methods
+//   - map:        Map[K, V] methods (BTreeMap-backed)
+//   - ops:        Range types + Index/IndexMut interfaces
+//   - iter:       Iterator / IntoIterator interfaces
+//   - math:       Bevy math types (Vec2/Vec3/Vec4/Quat)
+//   - color:      Bevy color types (Color enum + Srgba/Hsla/… structs)
+
+mod primitives;
+mod string;
+mod vec;
+mod map;
+mod ops;
+mod iter;
+mod math;
+mod color;
+mod transform;
+mod camera;
+mod light;
+mod mesh;
+mod pbr;
+mod sprite;
+
+// Re-export Range types from ops.
+use ops::Range;
+use ops::RangeInclusive;
+use ops::RangeFrom;
+use ops::RangeTo;
+use ops::RangeToInclusive;
+use ops::RangeFull;
+
+// Re-export Iterator interfaces from iter.
+use iter::Iterator;
+use iter::IntoIterator;
+
+// Re-export Index / IndexMut from ops.
+use ops::Index;
+use ops::IndexMut;
+
+// Re-export math types.
+use math::Vec2;
+use math::Vec3;
+use math::Vec4;
+use math::Quat;
+use math::Mat2;
+use math::Mat3;
+use math::Mat4;
+
+// Re-export scene component types (Bevy components bound by the host).
+use transform::Transform;
+use camera::Camera2d;
+use camera::Camera3d;
+use light::PointLight;
+use light::DirectionalLight;
+use mesh::Mesh;
+use mesh::Cuboid;
+use mesh::Mesh3d;
+use pbr::StandardMaterial;
+use pbr::MeshMaterial3d;
+use sprite::Sprite;
+
+// Re-export color types.
+use color::Color;
+use color::Srgba;
+use color::LinearRgba;
+use color::Hsla;
+use color::Hsva;
+use color::Hwba;
+use color::Laba;
+use color::Lcha;
+use color::Oklaba;
+use color::Oklcha;
+use color::Xyza;

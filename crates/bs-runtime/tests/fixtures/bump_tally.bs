@@ -1,0 +1,7 @@
+#[resource] struct Tally { total: u32 }
+
+system bump(
+    resource mut tally: Tally,
+) {
+    tally.total = tally.total + 10;
+}

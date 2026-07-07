@@ -1,0 +1,19 @@
+enum Damage { None, Flat(f32), Scaled { base: f32, mult: f32 } }
+
+#[component] struct Attack { dmg: Damage }
+
+system charge(
+    query q { a: &mut Attack },
+) {
+    for p in q {
+        p.a.dmg = Damage::Flat(25.0);
+    }
+}
+
+system charge_scaled(
+    query q { a: &mut Attack },
+) {
+    for p in q {
+        p.a.dmg = Damage::Scaled { base: 5.0, mult: 3.0 };
+    }
+}

@@ -1,0 +1,8 @@
+// Standard library — Bevy 2D sprite component (`bevy_sprite`).
+//
+// `Sprite` mirrors `bevy_sprite::Sprite`. Only the fields a script sets need
+// declaring; `..default()` fills the rest (image handle, image_mode, anchor, …)
+// from the real type's `Default`. Spawning a `Sprite` pulls in its required
+// components (Transform, Visibility, Anchor) via bevy's `#[require(..)]`.
+
+#[component] struct Sprite { color: Color, custom_size: ?Vec2 }

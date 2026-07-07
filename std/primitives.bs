@@ -1,0 +1,102 @@
+// Standard library — primitive numeric type methods.
+//
+// All methods are `#[intrinsic]` — no body, the VM provides the
+// implementation at runtime via host function dispatch.
+
+// ============================================================
+// f32
+// ============================================================
+
+impl f32 {
+    #[intrinsic] fn sqrt(&self) -> f32;
+    #[intrinsic] fn abs(&self) -> f32;
+    #[intrinsic] fn floor(&self) -> f32;
+    #[intrinsic] fn ceil(&self) -> f32;
+    #[intrinsic] fn round(&self) -> f32;
+    #[intrinsic] fn trunc(&self) -> f32;
+    #[intrinsic] fn fract(&self) -> f32;
+    #[intrinsic] fn signum(&self) -> f32;
+    #[intrinsic] fn sin(&self) -> f32;
+    #[intrinsic] fn cos(&self) -> f32;
+    #[intrinsic] fn tan(&self) -> f32;
+    #[intrinsic] fn asin(&self) -> f32;
+    #[intrinsic] fn acos(&self) -> f32;
+    #[intrinsic] fn atan(&self) -> f32;
+    #[intrinsic] fn ln(&self) -> f32;
+    #[intrinsic] fn log2(&self) -> f32;
+    #[intrinsic] fn log10(&self) -> f32;
+    #[intrinsic] fn exp(&self) -> f32;
+    #[intrinsic] fn to_degrees(&self) -> f32;
+    #[intrinsic] fn to_radians(&self) -> f32;
+    #[intrinsic] fn pow(&self, exp: f32) -> f32;
+    #[intrinsic] fn min(&self, other: f32) -> f32;
+    #[intrinsic] fn max(&self, other: f32) -> f32;
+    #[intrinsic] fn clamp(&self, lo: f32, hi: f32) -> f32;
+    #[intrinsic] fn atan2(&self, other: f32) -> f32;
+}
+
+// ============================================================
+// f64
+// ============================================================
+
+impl f64 {
+    #[intrinsic] fn sqrt(&self) -> f64;
+    #[intrinsic] fn abs(&self) -> f64;
+    #[intrinsic] fn floor(&self) -> f64;
+    #[intrinsic] fn ceil(&self) -> f64;
+    #[intrinsic] fn round(&self) -> f64;
+    #[intrinsic] fn trunc(&self) -> f64;
+    #[intrinsic] fn fract(&self) -> f64;
+    #[intrinsic] fn signum(&self) -> f64;
+    #[intrinsic] fn sin(&self) -> f64;
+    #[intrinsic] fn cos(&self) -> f64;
+    #[intrinsic] fn tan(&self) -> f64;
+    #[intrinsic] fn asin(&self) -> f64;
+    #[intrinsic] fn acos(&self) -> f64;
+    #[intrinsic] fn atan(&self) -> f64;
+    #[intrinsic] fn ln(&self) -> f64;
+    #[intrinsic] fn log2(&self) -> f64;
+    #[intrinsic] fn log10(&self) -> f64;
+    #[intrinsic] fn exp(&self) -> f64;
+    #[intrinsic] fn to_degrees(&self) -> f64;
+    #[intrinsic] fn to_radians(&self) -> f64;
+    #[intrinsic] fn pow(&self, exp: f64) -> f64;
+    #[intrinsic] fn min(&self, other: f64) -> f64;
+    #[intrinsic] fn max(&self, other: f64) -> f64;
+    #[intrinsic] fn clamp(&self, lo: f64, hi: f64) -> f64;
+    #[intrinsic] fn atan2(&self, other: f64) -> f64;
+}
+
+// ============================================================
+// Integers
+// ============================================================
+
+impl i32 {
+    #[intrinsic] fn abs(&self) -> i32;
+    #[intrinsic] fn pow(&self, exp: i32) -> i32;
+    #[intrinsic] fn min(&self, other: i32) -> i32;
+    #[intrinsic] fn max(&self, other: i32) -> i32;
+    #[intrinsic] fn clamp(&self, lo: i32, hi: i32) -> i32;
+}
+
+impl i64 {
+    #[intrinsic] fn abs(&self) -> i64;
+    #[intrinsic] fn pow(&self, exp: i32) -> i64;
+    #[intrinsic] fn min(&self, other: i64) -> i64;
+    #[intrinsic] fn max(&self, other: i64) -> i64;
+    #[intrinsic] fn clamp(&self, lo: i64, hi: i64) -> i64;
+}
+
+impl u32 {
+    #[intrinsic] fn pow(&self, exp: i32) -> u32;
+    #[intrinsic] fn min(&self, other: u32) -> u32;
+    #[intrinsic] fn max(&self, other: u32) -> u32;
+    #[intrinsic] fn clamp(&self, lo: u32, hi: u32) -> u32;
+}
+
+impl u64 {
+    #[intrinsic] fn pow(&self, exp: i32) -> u64;
+    #[intrinsic] fn min(&self, other: u64) -> u64;
+    #[intrinsic] fn max(&self, other: u64) -> u64;
+    #[intrinsic] fn clamp(&self, lo: u64, hi: u64) -> u64;
+}

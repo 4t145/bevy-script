@@ -1,0 +1,10 @@
+#[component] struct Health { value: f32 }
+#[component] struct Invulnerable {}
+
+system decay(
+    query q { hp: &mut Health } where !Invulnerable,
+) {
+    for p in q {
+        p.hp.value = p.hp.value - 1.0;
+    }
+}

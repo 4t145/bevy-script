@@ -1,0 +1,195 @@
+// ============================================================
+// 类型定义
+// ============================================================
+
+struct SpatialCache {
+    nearby: Vec[Entity],
+    impact_count: u32,
+}
+
+#[component] struct Health {
+    max: f32,
+    value: f32,
+}
+
+#[component] struct Position(f32, f32);
+
+#[component] struct AoeProjectile {
+    source: Entity,
+    radius: f32,
+    base_damage: f32,
+    faction: Faction,
+    exploded: bool,
+}
+
+#[component] struct Dead;
+#[component] struct Invulnerable;
+#[component] struct Resolved;
+
+#[component] struct StatusEffects {
+    kinds: Vec[StatusKind],
+}
+
+#[component] struct Knockback {
+    dx: f32,
+    dy: f32,
+    force: f32,
+}
+
+enum Faction {
+    Player,
+    Enemy,
+    Neutral,
+}
+
+enum StatusKind {
+    Burning,
+    Frozen,
+    Stunned,
+}
+
+#[resource] struct CombatConfig {
+    damage_falloff: f32,
+    max_targets_per_aoe: u32,
+    friendly_fire: bool,
+}
+
+#[resource] struct CombatStatistics {
+    total_damage_dealt: f32,
+    total_kills: u32,
+}
+
+#[resource] struct DifficultyModifier {
+    damage_multiplier: f32,
+}
+
+#[message] struct DamageEvent {
+    target: Entity,
+    amount: f32,
+    source: Entity,
+    is_critical: bool,
+}
+
+#[message] struct DeathEvent {
+    entity: Entity,
+    killer: Entity,
+}
+
+#[message] struct AoeImpactEvent {
+    center: (f32, f32),
+    radius: f32,
+    hit_count: u32,
+}
+
+// ============================================================
+// 系统
+// ============================================================
+
+system resolve_aoe_explosions (
+    query projectiles {
+        ap: &mut AoeProjectile,
+        pos: &Position,
+        entity: Entity,
+    } where !Dead & !Resolved,
+    query targets {
+        hp: &mut Health,
+        pos: &Position,
+        faction: &Faction,
+        statuses: ?&StatusEffects,
+        entity: Entity,
+    } where !Dead & !Invulnerable & (Health | Faction),
+    writer  damage_events:      DamageEvent,
+    writer  death_events:       DeathEvent,
+    writer  aoe_impact_events:  AoeImpactEvent,
+    resource        config:             CombatConfig,
+    resource mut    stats:              CombatStatistics,
+    resource        difficulty:         ?DifficultyModifier,
+    local           spatial_cache:      SpatialCache,
+    cmds: Commands,
+    removed_invuln: RemovedComponents[Invulnerable],
+    sys_name: SystemName,
+) {
+    let damage_mult = match difficulty {
+        Some(d) => d.damage_multiplier,
+        None => 1.0,
+    };
+
+    let mut pending: Vec[(Entity, (f32, f32), f32, f32, Faction)] = vec!();
+
+    for p in projectiles {
+        if !p.ap.exploded { continue; }
+        pending.push((p.entity, (p.pos.0, p.pos.1), p.ap.radius, p.ap.base_damage, p.ap.faction));
+        cmds.entity(p.entity).insert(Resolved);
+    }
+
+    for (proj_entity, (cx, cy), radius, base_damage, faction) in pending {
+        spatial_cache.nearby.clear();
+        spatial_cache.impact_count = 0;
+        let radius_sq = radius * radius;
+
+        for t in targets {
+            let dx = t.pos.0 - cx;
+            let dy = t.pos.1 - cy;
+            let dist_sq = dx * dx + dy * dy;
+
+            if dist_sq > radius_sq { continue; }
+            if !config.friendly_fire && *t.faction == faction { continue; }
+
+            let dist = dist_sq.sqrt();
+            let falloff = (1.0 - dist / radius).max(0.1);
+            let raw_damage = base_damage * falloff;
+            let is_critical = match t.statuses {
+                Some(s) => s.kinds.contains(StatusKind::Burning),
+                None => false,
+            };
+            let final_damage = raw_damage * damage_mult * if is_critical { 1.5 } else { 1.0 };
+
+            t.hp.value -= final_damage;
+            stats.total_damage_dealt += final_damage;
+
+            let knockback_dir = if dist > 0.0 {
+                (dx / dist, dy / dist)
+            } else {
+                (1.0, 0.0)
+            };
+            cmds.entity(t.entity).insert(Knockback {
+                dx: knockback_dir.0,
+                dy: knockback_dir.1,
+                force: 5.0,
+            });
+
+            damage_events.write(DamageEvent {
+                target: t.entity,
+                amount: final_damage,
+                source: proj_entity,
+                is_critical: is_critical,
+            });
+
+            spatial_cache.nearby.push(t.entity);
+            spatial_cache.impact_count += 1;
+
+            if t.hp.value <= 0.0 {
+                cmds.entity(t.entity).insert(Dead);
+                death_events.write(DeathEvent {
+                    entity: t.entity,
+                    killer: proj_entity,
+                });
+                stats.total_kills += 1;
+            }
+
+            if spatial_cache.impact_count >= config.max_targets_per_aoe {
+                break;
+            }
+        }
+
+        aoe_impact_events.write(AoeImpactEvent {
+            center: (cx, cy),
+            radius: radius,
+            hit_count: spatial_cache.impact_count,
+        });
+    }
+
+    for entity in removed_invuln {
+        log::debug(format!("{}: invulnerability removed from {}", sys_name, entity));
+    }
+}

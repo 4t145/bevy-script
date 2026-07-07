@@ -1,0 +1,20 @@
+// Standard library — Bevy PBR material types (`bevy_pbr`).
+//
+// `StandardMaterial` mirrors `bevy_pbr::StandardMaterial`. It has many fields;
+// only the ones a script sets need declaring here, since `..default()` fills the
+// rest from the real type's `Default` (it derives `#[reflect(Default)]`). Add a
+// field when a script needs to set it.
+//
+// `MeshMaterial3d` is the component that assigns a material to a mesh entity: a
+// tuple struct holding the material handle, mirroring
+// `bevy_pbr::MeshMaterial3d(pub Handle<StandardMaterial>)`.
+
+struct StandardMaterial {
+    base_color: Color,
+    emissive: LinearRgba,
+    perceptual_roughness: f32,
+    metallic: f32,
+    reflectance: f32,
+}
+
+#[component] struct MeshMaterial3d(Handle[StandardMaterial]);

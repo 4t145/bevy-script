@@ -1,0 +1,7 @@
+// Standard library — Bevy transform component.
+//
+// `Transform` mirrors `bevy_transform::Transform`: translation/rotation/scale.
+// Its field shape matches the real type 1:1, so a script reads/writes the actual
+// `bevy_transform::Transform` through reflection when the host binds it.
+
+#[component] struct Transform { translation: Vec3, rotation: Quat, scale: Vec3 }

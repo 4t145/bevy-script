@@ -1,0 +1,77 @@
+// Standard library — operator types and interfaces.
+//
+// This module declares:
+// 1. Range types — constructed by range expressions (`a..b`, `a..=b`, etc.)
+// 2. Index / IndexMut interfaces — element access by index
+//
+// == Range types ==
+//
+//   a..b    → Range { start, end }
+//   a..=b   → RangeInclusive { start, end }
+//   a..     → RangeFrom { start }
+//   ..b     → RangeTo { end }
+//   ..=b    → RangeToInclusive { end }
+//   ..      → RangeFull (no fields)
+//
+// Range types implement the Iterator protocol: a Range is its own iterator
+// (like Rust). `next` advances the current position and returns it, or
+// None when exhausted. `into_iter` returns self.
+//
+// == Index / IndexMut ==
+//
+// Unlike Rust's Index/IndexMut which return references, our versions
+// return values directly. This is sound because:
+// - VM values use Rc sharing — "returning" a value is an Rc clone, not a copy
+// - The MIR borrow checker guarantees no aliasing &mut
+// - Struct/Array data uses UnsafeCell for zero-overhead interior mutability
+//
+// `arr.get(0)` returns the element value (shared via Rc).
+// `arr.set_mut(0, value)` writes the element in-place.
+
+struct Range[T] { start: T, end: T }
+struct RangeInclusive[T] { start: T, end: T }
+struct RangeFrom[T] { start: T }
+struct RangeTo[T] { end: T }
+struct RangeToInclusive[T] { end: T }
+struct RangeFull { }
+
+impl[T] Range[T] {
+    #[intrinsic] fn into_iter(self) -> impl Iterator[T];
+    #[intrinsic] fn next(&mut self) -> Option[T];
+}
+
+impl[T] RangeInclusive[T] {
+    #[intrinsic] fn into_iter(self) -> impl Iterator[T];
+    #[intrinsic] fn next(&mut self) -> Option[T];
+}
+
+impl[T] RangeFrom[T] {
+    #[intrinsic] fn into_iter(self) -> impl Iterator[T];
+    #[intrinsic] fn next(&mut self) -> Option[T];
+}
+
+// RangeTo / RangeToInclusive / RangeFull are not iterators — they have no
+// starting point to advance from. They only make sense as bounds, not as
+// standalone iterables. `for x in ..10` is meaningless.
+
+// Index / IndexMut — element access by index.
+//
+// Aligned with Rust's Index/IndexMut traits.
+//
+// `index` returns `&Item` — a reference to the element.
+// `index_mut` returns `&mut Item` — a mutable reference.
+//
+// The VM handles `Value::Ref` transparently — reading a Ref gives the
+// pointed-to value, writing through a Ref (via `write_through`) modifies
+// the original data in-place.
+//
+// For ergonomic direct read/write, convenience methods `get` and `set_mut`
+// are also available on types that implement Index/IndexMut.
+
+interface Index[Index, Item] {
+    fn index(&self, index: Index) -> &Item;
+}
+
+interface IndexMut[Index, Item] {
+    fn index_mut(&mut self, index: Index) -> &mut Item;
+}

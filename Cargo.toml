@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/bs-ast", "crates/bs-lsp", "crates/bs-mir", "crates/bs-resolve", "crates/bs-run", "crates/bs-runtime", "crates/bs-types", "crates/bs-vm"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+pest = "2.7"
+pest_derive = "2.7"
+thiserror = "2"
+bevy_app = "0.19"
+bevy_ecs = "0.19"
+bevy_reflect = { version = "0.19", features = ["glam"] }
+bevy_math = "0.19"
+bevy_transform = "0.19"
+bevy_asset = "0.19"
+bevy_utils = "0.19"

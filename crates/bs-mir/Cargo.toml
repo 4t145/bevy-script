@@ -1,0 +1,15 @@
+[package]
+name = "bs-mir"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bs-ast = { path = "../bs-ast" }
+bs-resolve = { path = "../bs-resolve" }
+bs-types = { path = "../bs-types" }
+bs-vm = { path = "../bs-vm" }
+
+[dev-dependencies]
+bevy_reflect.workspace = true
+bevy_ecs.workspace = true

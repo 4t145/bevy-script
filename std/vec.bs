@@ -1,0 +1,21 @@
+// Standard library — Vec[T] methods.
+//
+// All methods are `#[intrinsic]` — the VM provides the implementation
+// at runtime via host object dispatch. The type parameter `T` represents
+// the element type, allowing the type checker to infer proper return types.
+
+impl[T] Vec[T] {
+    #[intrinsic] fn push(&mut self, value: T);
+    #[intrinsic] fn pop(&mut self) -> Option[T];
+    #[intrinsic] fn len(&self) -> u32;
+    #[intrinsic] fn is_empty(&self) -> bool;
+    #[intrinsic] fn clear(&mut self);
+    #[intrinsic] fn get(&self, index: u32) -> Option[T];
+    #[intrinsic] fn index(&self, index: u32) -> T;
+    #[intrinsic] fn set_mut(&mut self, index: u32, value: T);
+    #[intrinsic] fn first(&self) -> Option[T];
+    #[intrinsic] fn last(&self) -> Option[T];
+    #[intrinsic] fn contains(&self, value: T) -> bool;
+    #[intrinsic] fn insert(&mut self, index: u32, value: T);
+    #[intrinsic] fn remove(&mut self, index: u32) -> T;
+}

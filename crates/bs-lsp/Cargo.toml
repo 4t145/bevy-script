@@ -1,0 +1,17 @@
+[package]
+name = "bs-lsp"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bs-lsp"
+path = "src/main.rs"
+
+[dependencies]
+bs-ast = { path = "../bs-ast" }
+bs-resolve = { path = "../bs-resolve" }
+bs-types = { path = "../bs-types" }
+pest = { workspace = true }
+tower-lsp = "0.20"
+tokio = { version = "1", features = ["full"] }

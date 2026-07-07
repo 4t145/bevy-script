@@ -1,0 +1,12 @@
+enum State { Idle, Running, Dead }
+
+#[component] struct Unit { state: State, hp: f32 }
+
+system advance(
+    query q { u: &mut Unit },
+) {
+    for p in q {
+        let next = State::Running;
+        p.u.state = next;
+    }
+}

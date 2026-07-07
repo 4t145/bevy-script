@@ -1,0 +1,671 @@
+// ============================================================
+// BevyScript Grammar — pest PEG definition
+//
+// Parses .bs source files into Pairs<Rule> for AST construction.
+// Language spec: spec/intro.md
+//
+// Design rule: every structural delimiter is a named atomic rule
+// (t_semi, t_colon, t_eq, …) so that pest emits it as a named pair.
+// This makes AST construction purely structural — no source-text slicing
+// or "infer from what's left" hacks. Anonymous string literals are only
+// used inside atomic token rules themselves (where pest never emits inner
+// pairs anyway).
+//
+// Section index:
+//   1.  Lexical foundation  (whitespace, comments, identifiers, keywords, tokens, literals)
+//   2.  Top-level           (file, items)
+//   3.  Module system       (use, mod)
+//   4.  Type declarations   (value, component, enum, resource, message, trait, impl, fn)
+//   5.  System parameters   (query, param set, writer, reader, resource, commands, …)
+//   6.  Schedule & plugin   (schedule, plugin, register)
+//   7.  Type specification  (type_spec with ?T / @T / Vec[T] / (T; N) / tuples)
+//   8. Statements          (let, if, for, while, return, break, continue, expr)
+//   9. Expressions         (precedence hierarchy + struct-literal-free variant)
+//   10. Patterns            (match / if-let patterns)
+// ============================================================
+
+
+// ============================================================
+// 1. Lexical foundation
+// ============================================================
+
+WHITESPACE = _{ (" " | "\t" | "\r" | "\n") }
+COMMENT    = _{ "//" ~ (!"\n" ~ ANY)* | "/*" ~ (!"*/" ~ ANY)* ~ "*/" }
+
+// --- identifiers and keywords ---
+
+ident_char = { ASCII_ALPHANUMERIC | "_" }
+
+// Only control-flow / structural keywords are reserved and cannot be used as
+// identifiers. Type/parameter/schedule declaration keywords (`value`,
+// `component`, `query`, `resource`, `commands`, `local`, `register`, `after`,
+// …) are matched contextually via their `kw_*` rules in the grammar positions
+// where they are needed, leaving them free to be used as field names, local
+// variable names, and method names elsewhere. This mirrors how the flagship
+// example uses `value: f32` (field) and `entity: Entity` (query field).
+//
+// Reserved (cannot be identifier):
+keyword = @{
+    ( "if" | "else" | "for" | "while" | "loop" | "in" | "break" | "continue" | "return"
+    | "match" | "let" | "mut" | "pub" | "move" | "self" | "as" | "where"
+    | "use" | "mod" | "fn" | "true" | "false" )
+    ~ !ident_char
+}
+
+identifier = @{ !keyword ~ (ASCII_ALPHA | "_") ~ ident_char* }
+
+// Individual keyword rules — atomic so that `~ !ident_char`
+// enforces a word boundary (prevents `ifoo` from matching `if`).
+kw_if          = @{ "if"          ~ !ident_char }
+kw_else        = @{ "else"        ~ !ident_char }
+kw_for         = @{ "for"         ~ !ident_char }
+kw_while       = @{ "while"       ~ !ident_char }
+kw_loop        = @{ "loop"        ~ !ident_char }
+kw_in          = @{ "in"          ~ !ident_char }
+kw_break       = @{ "break"       ~ !ident_char }
+kw_continue    = @{ "continue"    ~ !ident_char }
+kw_return      = @{ "return"      ~ !ident_char }
+kw_match       = @{ "match"       ~ !ident_char }
+kw_let         = @{ "let"         ~ !ident_char }
+kw_mut         = @{ "mut"         ~ !ident_char }
+kw_pub         = @{ "pub"         ~ !ident_char }
+kw_move        = @{ "move"        ~ !ident_char }
+kw_self        = @{ "self"        ~ !ident_char }
+kw_as          = @{ "as"          ~ !ident_char }
+kw_where       = @{ "where"       ~ !ident_char }
+kw_use         = @{ "use"         ~ !ident_char }
+kw_mod         = @{ "mod"         ~ !ident_char }
+kw_fn          = @{ "fn"          ~ !ident_char }
+kw_true        = @{ "true"        ~ !ident_char }
+kw_false       = @{ "false"       ~ !ident_char }
+kw_struct      = @{ "struct"      ~ !ident_char }
+kw_enum         = @{ "enum"        ~ !ident_char }
+kw_interface    = @{ "interface"   ~ !ident_char }
+kw_impl         = @{ "impl"        ~ !ident_char }
+// These remain as keywords for system parameters and plugin items,
+// even though they are no longer type-declaration prefixes.
+kw_resource    = @{ "resource"    ~ !ident_char }
+kw_query       = @{ "query"       ~ !ident_char }
+kw_writer      = @{ "writer"      ~ !ident_char }
+kw_reader      = @{ "reader"      ~ !ident_char }
+kw_local       = @{ "local"       ~ !ident_char }
+kw_non_send    = @{ "non_send"    ~ !ident_char }
+kw_system      = @{ "system"      ~ !ident_char }
+kw_schedule    = @{ "schedule"    ~ !ident_char }
+kw_plugin      = @{ "plugin"      ~ !ident_char }
+kw_component   = @{ "component"   ~ !ident_char }
+kw_message     = @{ "message"     ~ !ident_char }
+kw_set         = @{ "set"         ~ !ident_char }
+kw_register    = @{ "register"    ~ !ident_char }
+kw_init        = @{ "init"        ~ !ident_char }
+kw_after       = @{ "after"       ~ !ident_char }
+kw_before      = @{ "before"      ~ !ident_char }
+kw_app         = @{ "app"         ~ !ident_char }
+kw_label       = @{ "label"       ~ !ident_char }
+kw_in_set      = @{ "in_set"      ~ !ident_char }
+kw_run_if      = @{ "run_if"      ~ !ident_char }
+
+// --- structural tokens ---
+//
+// All punctuation that carries structural meaning is a named atomic rule so
+// it appears as a named pair in the parse tree. This lets AST construction
+// rely entirely on pair structure, never on source-text slicing.
+t_semi       = @{ ";" }
+t_colon      = @{ ":" }
+t_eq         = @{ "=" }
+t_fatarrow   = @{ "=>" }
+t_lparen     = @{ "(" }
+t_rparen     = @{ ")" }
+t_lbrace     = @{ "{" }
+t_rbrace     = @{ "}" }
+t_lbracket   = @{ "[" }
+t_rbracket   = @{ "]" }
+t_comma      = @{ "," }
+t_dot        = @{ "." }
+t_dot2       = @{ ".." }
+t_colon2     = @{ "::" }
+t_pound      = @{ "#" }
+t_arrow      = @{ "->" }
+t_question   = @{ "?" }
+t_at         = @{ "@" }
+t_under      = @{ "_" }
+t_bang       = @{ "!" }
+t_plus       = @{ "+" }
+t_tilde      = @{ "~" }
+t_amp        = @{ "&" }
+t_pipe       = @{ "|" }
+
+// --- literals ---
+
+// Integer literals: decimal, hex (0x), binary (0b), octal (0o), with optional
+// type suffix. Underscore separators are allowed within the digit run.
+int_lit   = @{
+    "0x" ~ ASCII_HEX_DIGIT+ ~ ("_" ~ ASCII_HEX_DIGIT+)* ~ int_suffix?
+    | "0o" ~ ASCII_OCT_DIGIT+ ~ ("_" ~ ASCII_OCT_DIGIT+)* ~ int_suffix?
+    | "0b" ~ ASCII_BIN_DIGIT+ ~ ("_" ~ ASCII_BIN_DIGIT+)* ~ int_suffix?
+    | ASCII_DIGIT+ ~ ("_" ~ ASCII_DIGIT+)* ~ int_suffix?
+}
+int_suffix = @{ "u64" | "i64" | "u32" | "i32" | "u16" | "i16" | "u8" | "i8" }
+
+float_lit = @{
+    ASCII_DIGIT+ ~ ("_" ~ ASCII_DIGIT+)* ~ t_dot ~ ASCII_DIGIT+ ~ ("_" ~ ASCII_DIGIT+)* ~ float_suffix?
+    | ASCII_DIGIT+ ~ ("_" ~ ASCII_DIGIT+)* ~ float_suffix
+}
+float_suffix = @{ "f32" | "f64" }
+
+bool_lit = @{ kw_true | kw_false }
+
+// String literals — three forms:
+//   "..."   — normal, with escape sequences
+//   r"..."  / r#"..."# — raw, no escapes
+//   f"..."  — formatted, with {expr} interpolation
+
+string_lit = @{ "\"" ~ string_char* ~ "\"" }
+string_char = { !("\"" | "\\") ~ ANY | "\\" ~ ANY }
+
+// Raw string: r"..." or r#"..."#.
+// No escape processing — the string is taken literally.
+//   r"..."  — body is any char except `"`
+//   r#"..."# — body is any char except `"#`
+raw_string_lit = ${
+    "r" ~ "\"" ~ raw_body_no_hash ~ "\""
+  | "r#" ~ "\"" ~ raw_body_one_hash ~ "\"#"
+}
+raw_body_no_hash   = @{ (!("\"") ~ ANY)* }
+raw_body_one_hash  = @{ (!("\"#") ~ ANY)* }
+
+// Format string: f"..." — like a normal string but {expr} segments
+// are parsed as expressions. The grammar splits the literal into
+// alternating text and expression segments.
+f_string_lit = { "f" ~ "\"" ~ f_string_segment* ~ "\"" }
+f_string_segment = {
+    f_string_interp | f_string_text
+}
+// Literal text — `{{` and `}}` are escaped braces, otherwise any char
+// that's not `{`, `}`, or `"` starts a text run.
+f_string_text = @{
+    ( "{{" | "}}" | !("{" | "}" | "\"") ~ ANY )+
+}
+// Interpolation: {expr} — a full expression inside braces.
+f_string_interp = ${ "{" ~ expr_cond ~ "}" }
+
+char_lit = @{ "'" ~ char_inner ~ "'" }
+char_inner = { !("'" | "\\") ~ ANY | "\\" ~ ANY }
+
+
+// ============================================================
+// 2. Top-level
+// ============================================================
+
+file = { SOI ~ item* ~ EOI }
+
+item = {
+    attr* ~ (
+        use_decl
+        | mod_decl
+        | struct_decl
+        | enum_decl
+        | interface_decl
+        | impl_decl
+        | fn_decl
+        | system_decl
+        | schedule_label_decl
+        | system_set_decl
+        | plugin_decl
+        | app_decl
+    )
+}
+
+// --- attributes ---
+//
+// `#[intrinsic]`, `#[cfg(...)]`, `#[derive(...)]`, etc.
+// Parsed as a name with optional parenthesized argument list.
+// Arguments are raw tokens — the AST stores them as strings for later
+// interpretation by whichever pass consumes the attribute.
+attr = { t_pound ~ t_lbracket ~ attr_inner ~ t_rbracket }
+attr_inner = { identifier ~ attr_args? }
+attr_args = { t_lparen ~ inner_attr_args ~ t_rparen }
+// Consume everything inside the parens as raw text. The pest `inner`
+// rule matches any character, so we can capture arbitrary argument
+// syntax without needing to parse it into AST here.
+inner_attr_args = @{ inner_char* }
+inner_char = {
+    !(t_rparen) ~ ANY
+}
+
+
+// ============================================================
+// 3. Module system
+// ============================================================
+
+use_decl = { kw_use ~ use_tree ~ t_semi }
+
+use_tree = {
+    path ~ t_colon2 ~ ( t_lbrace ~ use_group ~ t_rbrace | "*" )
+    | path
+}
+
+use_group = { use_tree ~ (t_comma ~ use_tree)* ~ t_comma? }
+
+mod_decl = { kw_pub? ~ kw_mod ~ identifier ~ t_semi }
+
+
+// ============================================================
+// 4. Type declarations
+// ============================================================
+
+// --- Generic type parameter lists ---
+// `struct Vec[T]`, `fn id[T](x: T) -> T`, `impl[S] Vec[S] { ... }`
+// Multiple params: `Map[K, V]`. With bounds: `impl[T: Clone]` (future).
+type_params = {
+    t_lbracket ~ type_param ~ (t_comma ~ type_param)* ~ t_comma? ~ t_rbracket
+}
+type_param = { identifier ~ (t_colon ~ type_spec)? }
+
+// --- struct (with optional #[component]/#[resource]/#[message] attrs) ---
+// `struct Foo { x: f32 }` / `struct Foo(f32, f32);` / `struct Foo;`
+// `#[component] struct Health { max: f32, value: f32 }`
+// `struct Range[T] { start: T, end: T }`
+struct_decl = {
+    kw_pub? ~ kw_struct ~ identifier ~ type_params? ~ (
+        type_body
+        | tuple_body ~ t_semi
+        | t_semi
+    )
+}
+
+// --- enum ---
+// `enum Option[T] { Some(T), None }`
+enum_decl = { kw_pub? ~ kw_enum ~ identifier ~ type_params? ~ t_lbrace ~ enum_variant* ~ t_rbrace }
+enum_variant = { identifier ~ enum_variant_data? ~ t_comma? }
+enum_variant_data = { tuple_body | type_body }
+
+// --- interface (duck-typed method signatures) ---
+// `interface Foo { fn bar(&self); }`
+// `interface Iterator[Item] { fn next(&mut self) -> Option[Item]; }`
+interface_decl = { kw_pub? ~ kw_interface ~ identifier ~ type_params? ~ t_lbrace ~ interface_method* ~ t_rbrace }
+interface_method = {
+    kw_fn ~ identifier ~ method_param_list ~ ret_type? ~ ( t_semi | block )
+}
+
+// --- impl (inherent only — no trait impl) ---
+// `impl Vec { ... }` or `impl[S] Vec[S] { fn push(&mut self, value: S); }`
+impl_decl = {
+    kw_impl ~ type_params? ~ type_path ~ t_lbrace ~ impl_method* ~ t_rbrace
+}
+impl_method = {
+    attr* ~ kw_fn ~ identifier ~ type_params? ~ method_param_list ~ ret_type? ~ ( t_semi | block )
+}
+
+// --- free function ---
+fn_decl = {
+    kw_pub? ~ kw_fn ~ identifier ~ type_params? ~ fn_param_list ~ ret_type? ~ block
+}
+
+// --- shared fragments ---
+
+type_body = { t_lbrace ~ (field_decl ~ (t_comma ~ field_decl)* ~ t_comma?)? ~ t_rbrace }
+field_decl = { identifier ~ t_colon ~ type_spec }
+
+tuple_body = { t_lparen ~ type_spec ~ (t_comma ~ type_spec)* ~ t_comma? ~ t_rparen }
+field_init = { identifier ~ t_colon ~ expr }
+
+fn_param_list = { t_lparen ~ (fn_param ~ (t_comma ~ fn_param)* ~ t_comma?)? ~ t_rparen }
+fn_param = { identifier ~ t_colon ~ type_spec }
+
+method_param_list = {
+    t_lparen ~ (
+        method_receiver ~ (t_comma ~ fn_param)* ~ t_comma?
+        | fn_param ~ (t_comma ~ fn_param)* ~ t_comma?
+        )?
+    ~ t_rparen
+}
+
+method_receiver = { kw_self | (t_amp ~ kw_mut?) ~ kw_self }
+
+ret_type = { t_arrow ~ type_spec }
+
+
+// ============================================================
+// 5. System parameters
+// ============================================================
+
+system_decl = { kw_system ~ identifier ~ t_lparen ~ param_list? ~ t_rparen ~ block }
+
+param_list = { param_decl ~ (t_comma ~ param_decl)* ~ t_comma? }
+
+param_decl = {
+    param_query
+    | param_resource
+    | param_writer
+    | param_reader
+    | param_local
+    | param_non_send
+    | param_fallback
+}
+
+// Fallback for SystemParam types without a dedicated keyword.
+// `name: Type` — the VM looks up `Type` in its SystemParam registry
+// to determine how to fetch it.
+// Must come last in param_decl (ordered choice) so that dedicated keywords
+// take priority.
+param_fallback = { identifier ~ t_colon ~ type_spec }
+
+param_query = {
+    kw_query ~ identifier ~ t_lbrace
+        ~ (query_field ~ (t_comma ~ query_field)* ~ t_comma?)?
+        ~ t_rbrace
+        ~ (kw_where ~ query_filter)?
+}
+query_field = { identifier ~ t_colon ~ type_spec }
+
+// `resource name: T`       → Res<T>
+// `resource mut name: T`   → ResMut<T>
+param_resource = { kw_resource ~ kw_mut? ~ identifier ~ t_colon ~ type_spec }
+
+// `non_send name: T`       → NonSend<T>
+// `non_send mut name: T`   → NonSendMut<T>
+param_non_send = { kw_non_send ~ kw_mut? ~ identifier ~ t_colon ~ type_spec }
+
+param_writer = { kw_writer ~ identifier ~ t_colon ~ type_spec }
+param_reader = { kw_reader ~ identifier ~ t_colon ~ type_spec }
+param_local = { kw_local ~ identifier ~ t_colon ~ type_spec }
+
+// --- query filter (type-level combinators) ---
+// Precedence: ! > & > |
+
+query_filter = { filter_or }
+filter_or = { filter_and ~ (t_pipe ~ filter_and)* }
+filter_and = { filter_unary ~ (t_amp ~ filter_unary)* }
+filter_unary = { (t_bang | t_plus | t_tilde)? ~ filter_primary }
+filter_primary = { t_lparen ~ query_filter ~ t_rparen | path }
+
+
+// ============================================================
+// 6. Schedule, plugin & app
+// ============================================================
+
+schedule_label_decl = { kw_schedule ~ kw_label ~ identifier ~ t_semi }
+system_set_decl = { kw_system ~ kw_set ~ identifier ~ t_semi }
+
+plugin_decl = { kw_plugin ~ identifier ~ t_lbrace ~ plugin_item* ~ t_rbrace }
+
+plugin_item = {
+    schedule_block
+    | plugin_register
+    | plugin_init_resource
+    | plugin_use
+}
+
+plugin_register = {
+    kw_register ~ (kw_component | kw_resource | kw_message) ~ path ~ t_semi
+}
+plugin_init_resource = { kw_init ~ kw_resource ~ path ~ t_semi }
+plugin_use = { kw_use ~ kw_plugin ~ path ~ t_semi }
+
+schedule_block = { kw_schedule ~ path ~ t_lbrace ~ schedule_item* ~ t_rbrace }
+
+schedule_item = {
+    kw_system ~ path
+        ~ (kw_in_set ~ path)?
+        ~ schedule_ordering*
+        ~ schedule_condition?
+        ~ t_semi
+}
+schedule_ordering = { (kw_after | kw_before) ~ path }
+schedule_condition = { kw_run_if ~ t_lparen ~ expr ~ t_rparen }
+
+app_decl = { kw_app ~ identifier ~ t_lbrace ~ app_item* ~ t_rbrace }
+app_item = { plugin_use | plugin_init_resource }
+
+
+// ============================================================
+// 7. Type specification
+// ============================================================
+
+type_spec = { (t_question | type_prefix)* ~ type_base }
+
+// Type prefixes: &T / &mut T / ~T
+type_prefix = {
+    t_amp ~ kw_mut?     // &T  / &mut T
+  | t_tilde             // ~T  (Handle)
+}
+
+type_base = { type_impl | type_paren | type_path }
+
+// `impl Iterator[i32]` — an existential interface type.
+// The receiver can call any method declared on the interface.
+type_impl = { kw_impl ~ type_path }
+
+type_path = { path ~ type_args* }
+type_args = { t_lbracket ~ type_spec ~ (t_comma ~ type_spec)* ~ t_comma? ~ t_rbracket }
+
+type_paren = {
+    t_lparen ~ t_rparen
+    | t_lparen ~ type_spec ~ t_semi ~ expr ~ t_rparen
+    | t_lparen ~ type_spec ~ (t_comma ~ type_spec)+ ~ t_comma? ~ t_rparen
+    | t_lparen ~ type_spec ~ t_rparen
+}
+
+path = { identifier ~ (t_colon2 ~ identifier)* }
+
+
+// ============================================================
+// 8. Statements
+// ============================================================
+
+block = { t_lbrace ~ stmt* ~ t_rbrace }
+
+stmt = {
+    let_stmt
+    | for_stmt
+    | while_stmt
+    | return_stmt
+    | break_stmt
+    | continue_stmt
+    | expr_stmt
+    | expr
+}
+
+let_stmt = { kw_let ~ pattern ~ (t_colon ~ type_spec)? ~ t_eq ~ expr ~ t_semi }
+return_stmt = { kw_return ~ expr? ~ t_semi }
+break_stmt = { kw_break ~ expr? ~ t_semi }
+continue_stmt = { kw_continue ~ t_semi }
+expr_stmt = { expr ~ t_semi }
+
+for_stmt = { kw_for ~ pattern ~ kw_in ~ expr_cond ~ block }
+while_stmt = { kw_while ~ expr_cond ~ block }
+
+
+// ============================================================
+// 9. Expressions
+// ============================================================
+
+// Two parallel hierarchies:
+//   expr       — full, includes struct literals (Type { field: val })
+//   expr_cond  — struct-literal-free, for if/while/match/for conditions
+//                where `{` is ambiguous between a struct literal and a block
+
+// ===== Full expression (with struct literals) =====
+
+expr = { expr_assign }
+
+expr_assign  = { expr_range ~ (assign_op ~ expr_assign)? }
+// Range expressions — 6 variants aligned with Rust's std::ops:
+//   a..b   → Range          (half-open, iterable)
+//   a..=b  → RangeInclusive  (closed, iterable)
+//   a..    → RangeFrom      (infinite, iterable)
+//   ..b    → RangeTo        (not iterable — no start)
+//   ..=b   → RangeToInclusive (not iterable)
+//   ..     → RangeFull      (not iterable)
+//
+// Only the first three (with a start) can become iterators.
+expr_range   = {
+    expr_or ~ range_op ~ expr_or   // a..b  or  a..=b
+    | expr_or ~ t_dot2             // a..   (RangeFrom — no end)
+    | t_dot2 ~ t_eq ~ expr_or      // ..=b  (RangeToInclusive)
+    | t_dot2 ~ expr_or             // ..b   (RangeTo)
+    | t_dot2                       // ..    (RangeFull)
+    | expr_or
+}
+expr_or       = { expr_and ~ (or_op ~ expr_and)* }
+expr_and      = { expr_eq ~ (and_op ~ expr_eq)* }
+expr_eq       = { expr_cmp ~ (eq_op ~ expr_cmp)* }
+expr_cmp     = { expr_add ~ (cmp_op ~ expr_add)* }
+expr_add     = { expr_mul ~ (add_op ~ expr_mul)* }
+expr_mul     = { expr_cast ~ (mul_op ~ expr_cast)* }
+expr_cast    = { expr_unary ~ (kw_as ~ type_base)? }
+expr_unary   = { (unary_op | borrow_op)* ~ expr_postfix }
+
+// Borrow expressions: &expr / &mut expr
+borrow_op = { t_amp ~ kw_mut? }
+expr_postfix = { expr_primary ~ postfix_op* }
+
+// ===== No-struct expression (conditions / scrutinees / iterables) =====
+
+expr_cond = { expr_cond_assign }
+
+expr_cond_assign  = { expr_cond_range ~ (assign_op ~ expr_cond_assign)? }
+expr_cond_range   = {
+    expr_cond_or ~ range_op ~ expr_cond_or
+    | expr_cond_or ~ t_dot2
+    | t_dot2 ~ t_eq ~ expr_cond_or
+    | t_dot2 ~ expr_cond_or
+    | t_dot2
+    | expr_cond_or
+}
+expr_cond_or       = { expr_cond_and ~ (or_op ~ expr_cond_and)* }
+expr_cond_and     = { expr_cond_eq ~ (and_op ~ expr_cond_eq)* }
+expr_cond_eq      = { expr_cond_cmp ~ (eq_op ~ expr_cond_cmp)* }
+expr_cond_cmp     = { expr_cond_add ~ (cmp_op ~ expr_cond_add)* }
+expr_cond_add     = { expr_cond_mul ~ (add_op ~ expr_cond_mul)* }
+expr_cond_mul     = { expr_cond_cast ~ (mul_op ~ expr_cond_cast)* }
+expr_cond_cast    = { expr_cond_unary ~ (kw_as ~ type_base)? }
+expr_cond_unary   = { (unary_op | borrow_op)* ~ expr_cond_postfix }
+expr_cond_postfix = { expr_cond_primary ~ postfix_op* }
+
+// ===== Operators =====
+
+assign_op = @{ "+=" | "-=" | "*=" | "/=" | "%=" | "=" }
+or_op     = @{ "||" }
+and_op    = @{ "&&" }
+eq_op     = @{ "==" | "!=" }
+cmp_op    = @{ "<=" | ">=" | "<" | ">" }
+add_op    = @{ "+" | "-" }
+mul_op    = @{ "*" | "/" | "%" }
+range_op  = @{ "..=" | ".." }
+unary_op  = @{ "!" | "-" | "*" }
+
+// ===== Postfix operations (shared by both hierarchies) =====
+
+postfix_op = {
+    t_dot ~ identifier ~ turbofish? ~ call_args   // .method(args)
+    | t_dot ~ identifier                            // .field
+    | t_dot ~ ASCII_DIGIT+                          // .0
+    | t_lbracket ~ expr ~ t_rbracket                // [index]
+    | call_args                                     // (args) — call any expression
+}
+
+turbofish = { t_colon2 ~ t_lbracket ~ type_spec ~ (t_comma ~ type_spec)* ~ t_comma? ~ t_rbracket }
+
+call_args = { t_lparen ~ (expr ~ (t_comma ~ expr)* ~ t_comma?)? ~ t_rparen }
+
+// ===== Primary (full — with struct literals) =====
+
+expr_primary = {
+    if_expr
+    | match_expr
+    | block
+    | loop_expr
+    | literal
+    | collection_lit
+    | struct_lit
+    | path_call
+    | kw_self
+    | paren_expr
+}
+
+// ===== Primary (cond — no struct literals, no block) =====
+//
+// `block` and `loop` are excluded from conditions to avoid `{` ambiguity
+// (e.g. `if { ... }` — is the condition a block expression or the then-branch?).
+// Use parentheses: `if ({ ... }) { ... }`.
+
+expr_cond_primary = {
+    if_expr
+    | match_expr
+    | literal
+    | collection_lit
+    | path_call
+    | kw_self
+    | paren_expr
+}
+
+// ===== Sub-expressions =====
+
+literal = { f_string_lit | raw_string_lit | float_lit | int_lit | string_lit | char_lit | bool_lit }
+
+// paren_expr: unit `()`, tuple `(a, b, c)`, or plain grouping `(a)`.
+paren_expr = {
+    t_lparen ~ t_rparen
+    | t_lparen ~ expr ~ (t_comma ~ expr)+ ~ t_comma? ~ t_rparen
+    | t_lparen ~ expr ~ t_rparen
+}
+
+collection_lit = {
+    collection_macro ~ t_lparen ~ (expr ~ (t_comma ~ expr)* ~ t_comma?)? ~ t_rparen
+}
+collection_macro = @{ ("vec" | "map" | "format") ~ "!" }
+
+// A struct literal, optionally ending in `..default()` to leave the remaining
+// fields at their default (only meaningful for host-backed / native types that
+// register a reflect Default).
+struct_rest = { t_dot2 ~ "default" ~ t_lparen ~ t_rparen }
+struct_lit = {
+    path ~ t_lbrace
+    ~ (field_init ~ (t_comma ~ field_init)* ~ (t_comma ~ struct_rest)? ~ t_comma?)?
+    ~ struct_rest?
+    ~ t_rbrace
+}
+
+path_call = { path ~ turbofish? ~ call_args? }
+
+// ===== loop =====
+
+loop_expr = { kw_loop ~ block }
+
+// ===== if / if-let =====
+
+if_expr = {
+    kw_if ~ (
+        kw_let ~ pattern ~ t_eq ~ expr_cond ~ block
+        | expr_cond ~ block
+    ) ~ (kw_else ~ (if_expr | block))?
+}
+
+// ===== match =====
+
+match_expr = {
+    kw_match ~ expr_cond ~ t_lbrace ~ match_arm* ~ t_rbrace
+}
+match_arm = { match_pattern ~ t_fatarrow ~ (block | expr) ~ t_comma? }
+
+
+// ============================================================
+// 10. Patterns
+// ============================================================
+
+match_pattern = { pattern }
+
+pattern = { kw_mut? ~ pattern_base }
+
+pattern_base = {
+    t_under
+    | t_lparen ~ pattern ~ (t_comma ~ pattern)* ~ t_comma? ~ t_rparen
+    | path ~ t_lbrace ~ (field_pattern ~ (t_comma ~ field_pattern)* ~ t_comma?)? ~ t_rbrace
+    | path ~ t_lparen ~ (pattern ~ (t_comma ~ pattern)* ~ t_comma?)? ~ t_rparen
+    | literal
+    | path
+}
+
+field_pattern = { identifier ~ (t_colon ~ pattern)? }

@@ -1,0 +1,18 @@
+// The `physics` sub-module: component, resource, and systems, loaded by
+// `main.bs`'s `mod physics;`.
+
+#[component] struct Health { value: f32 }
+#[resource] struct Config { falloff: f32 }
+
+system setup(cmds: Commands) {
+    cmds.spawn(Health { value: 100.0 });
+}
+
+system decay(
+    resource cfg: Config,
+    query q { hp: &mut Health },
+) {
+    for p in q {
+        p.hp.value = p.hp.value - cfg.falloff;
+    }
+}

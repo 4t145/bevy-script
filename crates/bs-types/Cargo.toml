@@ -1,0 +1,10 @@
+[package]
+name = "bs-types"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bs-ast = { path = "../bs-ast" }
+bs-resolve = { path = "../bs-resolve" }
+thiserror.workspace = true

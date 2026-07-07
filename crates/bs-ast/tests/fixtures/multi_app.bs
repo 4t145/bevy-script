@@ -1,0 +1,76 @@
+// Test: multi-app variant — one crate, two app entry points
+
+// shared mod tree types
+#[component] struct Position { x: f32, y: f32 }
+#[component] struct Player;
+#[component] struct Enemy;
+#[resource] struct GameConfig { difficulty: f32 }
+#[message] struct SpawnEvent { entity: Entity }
+
+system spawn_player (
+    cmds: Commands,
+    writer events: SpawnEvent,
+) {
+    let _ = cmds;
+    let _ = events;
+}
+
+system spawn_enemy (
+    cmds: Commands,
+    writer events: SpawnEvent,
+) {
+    let _ = cmds;
+    let _ = events;
+}
+
+system sync_state (
+    reader incoming: SpawnEvent,
+) {
+    for e in incoming {
+        let _ = e.entity;
+    }
+}
+
+// Server variant: spawns both, authoritative
+plugin ServerPlugin {
+    register component Position;
+    register component Player;
+    register component Enemy;
+    register resource GameConfig;
+    register message SpawnEvent;
+
+    init resource GameConfig;
+
+    schedule Update {
+        system spawn_player;
+        system spawn_enemy after spawn_player;
+        system sync_state after spawn_enemy;
+    }
+}
+
+// Client variant: only syncs, no spawning authority
+plugin ClientPlugin {
+    register component Position;
+    register component Player;
+    register message SpawnEvent;
+
+    schedule Update {
+        system sync_state;
+    }
+}
+
+// App variants
+app ServerApp {
+    use plugin ServerPlugin;
+    init resource ServerConfig;
+}
+
+app ClientApp {
+    use plugin ClientPlugin;
+    init resource ClientConfig;
+}
+
+app HeadlessApp {
+    use plugin ServerPlugin;
+    // no client config — headless server variant
+}

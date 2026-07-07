@@ -1,0 +1,9 @@
+[package]
+name = "bs-resolve"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bs-ast = { path = "../bs-ast" }
+thiserror.workspace = true

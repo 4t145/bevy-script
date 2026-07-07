@@ -1,0 +1,22 @@
+[package]
+name = "bs-run"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bs-run"
+path = "src/main.rs"
+
+[dependencies]
+bs-runtime = { path = "../bs-runtime" }
+bevy_app.workspace = true
+bevy_ecs.workspace = true
+# Windowed rendering pulls the full Bevy stack (render/winit/wgpu). Kept behind
+# a feature so the default build + workspace tests stay lightweight and headless.
+bevy = { version = "0.19", optional = true, features = ["wayland"] }
+
+[features]
+# `--features window`: run scripts on `DefaultPlugins` with a real window.
+# Wayland is the WSLg-recommended backend (see bevy cheatbook WSL2 notes).
+window = ["dep:bevy"]

@@ -1,0 +1,9 @@
+#[component] struct Health { value: f32 }
+#[component] struct Armor { amount: f32 }
+
+system decay(query q { hp: &mut Health }) {
+    for p in q { p.hp.value = p.hp.value - 1.0; }
+}
+system regen(query q { hp: &mut Health, ar: &Armor }) {
+    for p in q { p.hp.value = p.hp.value + p.ar.amount; }
+}

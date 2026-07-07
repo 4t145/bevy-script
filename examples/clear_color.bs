@@ -1,0 +1,26 @@
+// Set the window background by writing the `ClearColor` resource. `ClearColor`
+// is a tuple-struct resource `ClearColor(Color)`, bound to the real Bevy type;
+// the script sets its `.0` field to a reddish sRGB color.
+//
+// Run: bs-run --window examples/clear_color.bs   (built with `--features window`)
+
+// `Color` / `Srgba` come from the std prelude (std/color.bs) — no need to
+// re-declare them; they mirror `bevy_color` and round-trip onto the real type.
+#[resource] struct ClearColor(Color);
+
+system paint(resource mut clear: ClearColor) {
+    clear.0 = Color::Srgba(Srgba { red: 0.9, green: 0.3, blue: 0.2, alpha: 1.0 });
+}
+
+plugin Scene {
+    register component Camera2d;
+    register resource ClearColor;
+    schedule Startup { system setup; }
+    schedule Update { system paint; }
+}
+
+#[component] struct Camera2d {}
+
+system setup(cmds: Commands) {
+    cmds.spawn(Camera2d {});
+}

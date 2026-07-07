@@ -1,0 +1,15 @@
+// Minimal windowed script: an empty plugin. Under `DefaultPlugins` this opens a
+// real window (the renderer clears it each frame). Run with:
+//   bs-run --window examples/window.bs   (built with `--features window`)
+
+#[resource] struct Tick { count: u32 }
+
+system count(resource mut t: Tick) {
+    t.count = t.count + 1;
+}
+
+plugin Window {
+    register resource Tick;
+    init resource Tick;
+    schedule Update { system count; }
+}

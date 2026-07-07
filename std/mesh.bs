@@ -1,0 +1,18 @@
+// Standard library — Bevy mesh types (`bevy_mesh`).
+//
+// `Mesh` is a pure asset: never built field-by-field, only named as the asset
+// type of a handle (`Handle[Mesh]` / `Assets[Mesh]`). It's an empty struct here
+// purely so the name resolves.
+//
+// `Cuboid` (from `bevy_math::primitives`) is a mesh *source*: a script builds a
+// `Cuboid`, and `meshes.add(cuboid)` converts it into a `Mesh` (the host binds
+// the `Cuboid -> Mesh` conversion). Its shape mirrors `bevy_math::Cuboid` 1:1.
+//
+// `Mesh3d` is the component that renders a mesh: a tuple struct holding the
+// mesh handle, mirroring `bevy_mesh::Mesh3d(pub Handle<Mesh>)`.
+
+struct Mesh {}
+
+struct Cuboid { half_size: Vec3 }
+
+#[component] struct Mesh3d(Handle[Mesh]);

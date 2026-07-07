@@ -1,0 +1,14 @@
+#[component] struct Health { value: f32 }
+#[component] struct Mana { value: f32 }
+
+system regen(
+    query hp_q { hp: &mut Health },
+    query mp_q { mp: &mut Mana },
+) {
+    for h in hp_q {
+        h.hp.value = h.hp.value + 1.0;
+    }
+    for m in mp_q {
+        m.mp.value = m.mp.value + 10.0;
+    }
+}

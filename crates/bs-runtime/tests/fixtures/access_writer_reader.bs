@@ -1,0 +1,5 @@
+#[component] struct Health { value: f32 }
+#[component] struct Dead;
+
+system writer(query q { hp: &mut Health }) { }
+system reader(query q { hp: &Health }) { }

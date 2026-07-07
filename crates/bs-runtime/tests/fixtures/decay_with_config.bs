@@ -1,0 +1,11 @@
+#[component] struct Health { value: f32 }
+#[resource] struct Config { falloff: f32 }
+
+system decay(
+    resource cfg: Config,
+    query q { hp: &mut Health },
+) {
+    for p in q {
+        p.hp.value = p.hp.value - cfg.falloff;
+    }
+}

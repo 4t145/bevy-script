@@ -1,0 +1,8 @@
+#[component] struct Health { value: f32 }
+#[component] struct Dead {}
+
+system zero_out(
+    query q { hp: &mut Health } where Dead,
+) {
+    for p in q { p.hp.value = 0.0; }
+}

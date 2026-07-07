@@ -1,0 +1,36 @@
+
+// Standard library — Bevy color types (`bevy_color`).
+//
+// Declared as structs/enums whose shape mirrors `bevy_color` 1:1, so a script
+// constructs colors exactly like the Rust API and they round-trip through
+// reflection onto real `bevy_color::Color` values (e.g. the `ClearColor`
+// resource):
+//
+//   clear.0 = Color::Srgba(Srgba { red: 0.9, green: 0.3, blue: 0.2, alpha: 1.0 });
+//
+// The `Color` variant order must match `bevy_color::Color` exactly — the
+// reflect bridge maps variants by index.
+
+struct Srgba { red: f32, green: f32, blue: f32, alpha: f32 }
+struct LinearRgba { red: f32, green: f32, blue: f32, alpha: f32 }
+struct Hsla { hue: f32, saturation: f32, lightness: f32, alpha: f32 }
+struct Hsva { hue: f32, saturation: f32, value: f32, alpha: f32 }
+struct Hwba { hue: f32, whiteness: f32, blackness: f32, alpha: f32 }
+struct Laba { lightness: f32, a: f32, b: f32, alpha: f32 }
+struct Lcha { lightness: f32, chroma: f32, hue: f32, alpha: f32 }
+struct Oklaba { lightness: f32, a: f32, b: f32, alpha: f32 }
+struct Oklcha { lightness: f32, chroma: f32, hue: f32, alpha: f32 }
+struct Xyza { x: f32, y: f32, z: f32, alpha: f32 }
+
+enum Color {
+    Srgba(Srgba),
+    LinearRgba(LinearRgba),
+    Hsla(Hsla),
+    Hsva(Hsva),
+    Hwba(Hwba),
+    Laba(Laba),
+    Lcha(Lcha),
+    Oklaba(Oklaba),
+    Oklcha(Oklcha),
+    Xyza(Xyza),
+}

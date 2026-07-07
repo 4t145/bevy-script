@@ -1,0 +1,18 @@
+// Standard library — Map[K, V] methods.
+//
+// Backed by Rust's `BTreeMap` at runtime via host object dispatch.
+// Type parameters K and V represent the key and value types.
+
+impl[K, V] Map[K, V] {
+    #[intrinsic] fn insert(&mut self, key: K, value: V);
+    #[intrinsic] fn get(&self, key: K) -> Option[V];
+    #[intrinsic] fn contains_key(&self, key: K) -> bool;
+    #[intrinsic] fn remove(&mut self, key: K) -> Option[V];
+    #[intrinsic] fn len(&self) -> u32;
+    #[intrinsic] fn is_empty(&self) -> bool;
+    #[intrinsic] fn clear(&mut self);
+    #[intrinsic] fn first(&self) -> Option[(K, V)];
+    #[intrinsic] fn last(&self) -> Option[(K, V)];
+    #[intrinsic] fn keys(&self) -> Vec[K];
+    #[intrinsic] fn values(&self) -> Vec[V];
+}

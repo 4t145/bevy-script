@@ -1,0 +1,13 @@
+#[component] struct Health { value: f32 }
+#[component] struct Armor { amount: f32 }
+
+system apply_wear(
+    query q {
+        hp: &mut Health,
+        ar: &Armor,
+    },
+) {
+    for p in q {
+        p.hp.value = p.hp.value - p.ar.amount;
+    }
+}

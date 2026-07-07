@@ -1,0 +1,20 @@
+// Standard library — Bevy light components.
+//
+// `PointLight` / `DirectionalLight` mirror `bevy`'s light components. Only the
+// fields a script sets need declaring; `..default()` fills the rest from the
+// real type's `Default`. Spawning a light pulls in its required components
+// (Transform, Visibility, …) via bevy's `#[require(..)]`.
+
+#[component] struct PointLight {
+    color: Color,
+    intensity: f32,
+    range: f32,
+    radius: f32,
+    shadows_enabled: bool,
+}
+
+#[component] struct DirectionalLight {
+    color: Color,
+    illuminance: f32,
+    shadows_enabled: bool,
+}

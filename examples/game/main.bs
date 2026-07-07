@@ -1,0 +1,13 @@
+// Multi-file headless demo. Run with `bs-run examples/game/main.bs <frames>`.
+// The component and systems live in the `physics` sub-module (physics.bs,
+// loaded from this directory via the `mod physics;` declaration).
+
+mod physics;
+
+plugin Game {
+    register component physics::Health;
+    register resource physics::Config;
+    init resource physics::Config;
+    schedule Startup { system physics::setup; }
+    schedule Update { system physics::decay; }
+}

@@ -1,0 +1,85 @@
+// A rotating 3D cube, entirely script-driven. Builds a cube `Mesh` from a
+// `Cuboid` and a `StandardMaterial` via `assets.add`, spawns an entity carrying
+// `Mesh3d` + `MeshMaterial3d` + a `Transform`, a 3D camera positioned to look at
+// the cube, and a light so it isn't black. Each frame the `spin` system advances
+// the cube's `Transform.rotation` around the Y axis.
+//
+// Run: bs-run --window examples/rotating_cube.bs   (built with `--features window`)
+//
+// Camera3d/PointLight/Transform/Mesh3d/MeshMaterial3d, plus Mesh/Cuboid/
+// StandardMaterial, all come from the std prelude — no hand-written declarations.
+//
+// NOTE: needs a real GPU. Under software rendering (llvmpipe, e.g. WSL2 without
+// GPU passthrough) the PBR pipeline hangs before the first frame and no window
+// appears — a `Camera3d`-only scene and all 2D scenes still open fine there.
+// The script logic itself runs clean headless (`bs-run examples/rotating_cube.bs`).
+
+#[resource] struct Spin { angle: f32 }
+
+system setup(
+    cmds: Commands,
+    meshes: Assets[Mesh],
+    materials: Assets[StandardMaterial],
+) {
+    let cube: Handle[Mesh] = meshes.add(Cuboid { half_size: Vec3 { x: 1.0, y: 1.0, z: 1.0 } });
+    let mat: Handle[StandardMaterial] = materials.add(StandardMaterial {
+        base_color: Color::Srgba(Srgba { red: 0.3, green: 0.6, blue: 0.9, alpha: 1.0 }),
+        perceptual_roughness: 0.4,
+        metallic: 0.2,
+        ..default()
+    });
+
+    // The cube at the origin.
+    cmds.spawn(Mesh3d(cube))
+        .insert(MeshMaterial3d(mat))
+        .insert(Transform {
+            translation: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+            rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+            scale: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        });
+
+    // A camera pulled back on +Z, looking toward the origin (default -Z view).
+    cmds.spawn(Camera3d {})
+        .insert(Transform {
+            translation: Vec3 { x: 0.0, y: 0.0, z: 6.0 },
+            rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+            scale: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        });
+
+    // A light above and in front, so the cube's faces are lit.
+    cmds.spawn(PointLight {
+            intensity: 4000000.0,
+            range: 40.0,
+            ..default()
+        })
+        .insert(Transform {
+            translation: Vec3 { x: 4.0, y: 6.0, z: 8.0 },
+            rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+            scale: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        });
+}
+
+// A Y-axis rotation of `a` radians is the quaternion (0, sin(a/2), 0, cos(a/2)).
+// `&Mesh3d` restricts the query to the cube — not the camera/light Transforms.
+system spin(
+    resource mut spin: Spin,
+    query q { m: &Mesh3d, t: &mut Transform },
+) {
+    spin.angle = spin.angle + 0.02;
+    let half: f32 = spin.angle * 0.5;
+    for p in q {
+        p.t.rotation = Quat { x: 0.0, y: half.sin(), z: 0.0, w: half.cos() };
+    }
+}
+
+plugin Scene {
+    register component Camera3d;
+    register component PointLight;
+    register component Transform;
+    register component Mesh3d;
+    register component MeshMaterial3d;
+    register resource Spin;
+    init resource Spin;
+    schedule Startup { system setup; }
+    schedule Update { system spin; }
+}

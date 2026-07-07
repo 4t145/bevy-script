@@ -1,0 +1,17 @@
+// Spawn a 2D camera to activate the render pipeline. `Camera2d` is a unit
+// (zero-field) component bound to the real `bevy::Camera2d`; spawning it pulls
+// in its required components (Camera/Projection/Frustum) and clears the window
+// to the camera's background color instead of leaving it blank.
+//
+// Run: bs-run --window examples/camera.bs   (built with `--features window`)
+
+#[component] struct Camera2d {}
+
+system setup(cmds: Commands) {
+    cmds.spawn(Camera2d {});
+}
+
+plugin Scene {
+    register component Camera2d;
+    schedule Startup { system setup; }
+}

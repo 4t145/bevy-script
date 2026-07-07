@@ -1,0 +1,83 @@
+// Test: schedule_label, system_set, plugin, schedule block, app
+
+// --- custom schedule labels ---
+schedule label CombatTick;
+schedule label AiTick;
+
+// --- custom system sets ---
+system set CombatSet;
+system set AiSet;
+
+// --- sample system for testing ---
+system apply_knockback (
+    query targets {
+        pos: &mut Position,
+    } where !Dead,
+    cmds: Commands,
+) {
+    for t in targets {
+        t.pos.0 += 1.0;
+    }
+}
+
+system resolve_aoe_explosions (
+    query projectiles {
+        pos: &Position,
+    },
+    cmds: Commands,
+) {
+    for p in projectiles {
+        let _ = p.pos.0;
+    }
+}
+
+system cleanup_dead (
+    cmds: Commands,
+) {
+    let _ = cmds;
+}
+
+// --- plugin with schedule block ---
+plugin CombatPlugin {
+    // register types with host
+    register component Health;
+    register component Position;
+    register component Dead;
+    register resource CombatConfig;
+    register message DamageEvent;
+
+    // init resources via impl Default
+    init resource CombatConfig;
+    init resource CombatStatistics;
+
+    // schedule systems under Update (built-in label)
+    schedule Update {
+        system resolve_aoe_explosions;
+        system apply_knockback
+            after resolve_aoe_explosions
+            run_if(resource_exists::[CombatConfig]);
+        system cleanup_dead
+            in_set CombatSet
+            before resolve_aoe_explosions;
+    }
+
+    // schedule under custom label
+    schedule CombatTick {
+        system resolve_aoe_explosions;
+    }
+
+    // depend on another plugin
+    use plugin MathPlugin;
+}
+
+// --- app entry point / variant ---
+app ServerApp {
+    use plugin CombatPlugin;
+    use plugin NetworkPlugin;
+    init resource ServerConfig;
+}
+
+app ClientApp {
+    use plugin CombatPlugin;
+    init resource ClientConfig;
+}

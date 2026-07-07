@@ -1,0 +1,23 @@
+[package]
+name = "bs-runtime"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bs-ast = { path = "../bs-ast" }
+bs-mir = { path = "../bs-mir" }
+bs-resolve = { path = "../bs-resolve" }
+bs-types = { path = "../bs-types" }
+bs-vm = { path = "../bs-vm" }
+bevy_app.workspace = true
+bevy_ecs.workspace = true
+bevy_reflect.workspace = true
+bevy_math.workspace = true
+bevy_asset.workspace = true
+bevy_utils.workspace = true
+tracing = "0.1"
+
+[dev-dependencies]
+bevy_transform.workspace = true
+bevy_color = "0.19"
