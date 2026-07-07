@@ -12,11 +12,19 @@ path = "src/main.rs"
 bs-runtime = { path = "../bs-runtime" }
 bevy_app.workspace = true
 bevy_ecs.workspace = true
+
 # Windowed rendering pulls the full Bevy stack (render/winit/wgpu). Kept behind
-# a feature so the default build + workspace tests stay lightweight and headless.
+# the `window` feature so the default build + workspace tests stay lightweight
+# and headless. The dependency is split by platform because the `wayland`
+# backend feature only applies to Linux (WSLg's recommended backend); on other
+# platforms (Windows/macOS) Bevy uses its native windowing backend and the
+# `wayland` feature would be invalid.
+[target.'cfg(target_os = "linux")'.dependencies]
 bevy = { version = "0.19", optional = true, features = ["wayland"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+bevy = { version = "0.19", optional = true }
 
 [features]
 # `--features window`: run scripts on `DefaultPlugins` with a real window.
-# Wayland is the WSLg-recommended backend (see bevy cheatbook WSL2 notes).
 window = ["dep:bevy"]
