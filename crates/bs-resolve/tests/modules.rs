@@ -198,6 +198,56 @@ fn use_glob_imports_all_public_defs() {
 }
 
 #[test]
+fn pub_use_re_exports_but_private_use_does_not() {
+    // `mid` imports two names from `leaf`: `Public` via `pub use` (re-exported)
+    // and `Private` via a plain `use` (module-local only). The root globs `mid::*`
+    // — it should see `Public` but NOT `Private`.
+    let resolved = resolve_sources(
+        r#"
+            mod leaf;
+            mod mid;
+            use mid::*;
+            fn main() { }
+        "#,
+        &[
+            (
+                "leaf",
+                "#[component] struct Public(f32); #[component] struct Private(f32);",
+            ),
+            ("mid", "pub use leaf::Public; use leaf::Private;"),
+        ],
+    );
+
+    assert!(
+        resolved.def_map.lookup(Namespace::Type, "Public").is_some(),
+        "`pub use` in mid should re-export Public through root's glob import"
+    );
+    assert!(
+        resolved
+            .def_map
+            .lookup(Namespace::Type, "Private")
+            .is_none(),
+        "plain `use` in mid is private and must NOT be re-exported through glob"
+    );
+
+    // Sanity: within `mid` itself, the private import IS resolvable.
+    let mid_id = resolved
+        .def_map
+        .lookup(Namespace::Type, "mid")
+        .expect("mid module exists");
+    let DefKind::Module { module_id } = resolved.def_map.get(mid_id).unwrap().kind else {
+        panic!("mid should be a Module");
+    };
+    assert!(
+        resolved
+            .def_map
+            .lookup_in(Namespace::Type, "Private", module_id)
+            .is_some(),
+        "the private import should still resolve locally inside mid"
+    );
+}
+
+#[test]
 fn use_group_imports_multiple_names() {
     let resolved = resolve_sources(
         r#"

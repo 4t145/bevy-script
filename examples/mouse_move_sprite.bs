@@ -1,0 +1,40 @@
+// A sprite you drive with the mouse, entirely script-driven. A 2D camera + a
+// solid square; each `MouseMotion` event nudges the square's `Transform` by the
+// mouse delta, so moving the mouse moves the square.
+//
+// Run: bs-run --window examples/mouse_move_sprite.bs   (built with `--features window`)
+//
+// Camera2d/Sprite/Transform/MouseMotion all come from the std prelude.
+
+system setup(cmds: Commands) {
+    cmds.spawn(Camera2d {});
+    cmds.spawn(Sprite {
+        color: Color::Srgba(Srgba { red: 0.9, green: 0.4, blue: 0.2, alpha: 1.0 }),
+        custom_size: Some(Vec2 { x: 80.0, y: 80.0 }),
+        ..default()
+    });
+}
+
+// Each mouse-motion event shifts the sprite by its delta. `MouseMotion.delta.y`
+// is screen-space (down = positive), so subtract it to move the square the way
+// the mouse goes.
+system follow_mouse(
+    query q { s: &Sprite, t: &mut Transform },
+    reader motion: MouseMotion,
+) {
+    for m in motion {
+        for p in q {
+            p.t.translation.x = p.t.translation.x + m.delta.x;
+            p.t.translation.y = p.t.translation.y - m.delta.y;
+        }
+    }
+}
+
+plugin Scene {
+    register component Camera2d;
+    register component Sprite;
+    register component Transform;
+    register message MouseMotion;
+    schedule Startup { system setup; }
+    schedule Update { system follow_mouse; }
+}

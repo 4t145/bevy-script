@@ -26,7 +26,7 @@ use bs_resolve::{
     DefId, DefKind, LoadedModule, ModuleId, Namespace, PathResolution, ResolvedModule, Resolver,
 };
 use bs_types::{TypeChecker, TypeMap};
-use bs_vm::{Chunk, IntrinsicRegistry};
+use bs_vm::Chunk;
 
 use crate::plugin::{ScriptPlugin, SystemArtifact};
 
@@ -106,7 +106,7 @@ pub fn compile_loaded(loaded: &LoadedModule) -> Result<CompiledModule, String> {
     let ctx = ModuleCompiler::new(&resolved, &type_map, &items);
     let artifacts = ctx.compile_systems();
 
-    let intrinsics = IntrinsicRegistry::with_builtins();
+    let intrinsics = crate::intrinsics::registry_with_host_intrinsics();
     let mut plugins = Vec::new();
     for scoped in &items {
         let ItemKind::Plugin(decl) = &scoped.item.kind else {
@@ -346,7 +346,7 @@ type ImportTable = (HashMap<(DefId, String), u16>, Vec<(String, String)>);
 /// Build the intrinsic import table: for each `(type, method)` the checker saw
 /// that the intrinsic registry provides, assign an import index.
 fn build_import_table(resolved: &ResolvedModule, type_map: &TypeMap) -> ImportTable {
-    let registry = IntrinsicRegistry::with_builtins();
+    let registry = crate::intrinsics::registry_with_host_intrinsics();
     let mut import_table = HashMap::new();
     let mut import_keys = Vec::new();
     for (type_def_id, method_name) in type_map.method_sigs.keys() {

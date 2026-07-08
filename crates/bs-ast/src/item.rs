@@ -69,9 +69,11 @@ pub enum ItemKind {
     App(AppDecl),
 }
 
-/// `use foo::bar::{a, b};` or `use foo::*;`
+/// `use foo::bar::{a, b};` or `use foo::*;`, optionally `pub use` to re-export.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UseDecl {
+    /// `pub use` re-exports the imported names; a plain `use` is module-private.
+    pub visibility: Visibility,
     pub tree: UseTree,
     pub span: Span,
 }
@@ -334,10 +336,23 @@ impl UseDecl {
         use crate::parser::Rule;
         debug_assert!(matches!(pair.as_rule(), Rule::use_decl));
         let span = Span::from_pest(pair.as_span());
-        let mut inner = pair.into_inner();
-        inner.next(); // kw_use
-        let tree = UseTree::from_pair(inner.next().expect("use has tree"));
-        Self { tree, span }
+        let mut visibility = Visibility::Private;
+        let mut tree = None;
+        for inner in pair.into_inner() {
+            match inner.as_rule() {
+                // A `vis` pair means `pub` (with an optional restriction we don't
+                // yet distinguish); its absence leaves the default `Private`.
+                Rule::vis => visibility = Visibility::Public,
+                Rule::kw_use => {}
+                Rule::use_tree => tree = Some(UseTree::from_pair(inner)),
+                _ => {}
+            }
+        }
+        Self {
+            visibility,
+            tree: tree.expect("use has tree"),
+            span,
+        }
     }
 }
 

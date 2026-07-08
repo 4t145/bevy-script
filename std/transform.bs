@@ -5,3 +5,13 @@
 // `bevy_transform::Transform` through reflection when the host binds it.
 
 #[component] struct Transform { translation: Vec3, rotation: Quat, scale: Vec3 }
+
+// Constructors / builders mirror `bevy_transform::Transform` — the host calls the
+// real Bevy methods, so the produced translation/rotation/scale match exactly.
+impl Transform {
+    // A transform at `translation` with identity rotation and unit scale.
+    #[intrinsic] fn from_translation(translation: Vec3) -> Transform;
+    // This transform rotated so its forward axis points at `target` (with `up`
+    // as the reference up direction). Mirrors `Transform::looking_at`.
+    #[intrinsic] fn looking_at(&self, target: Vec3, up: Vec3) -> Transform;
+}

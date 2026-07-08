@@ -73,6 +73,10 @@ impl Builtins {
         // Backed by a real `bevy_asset::Handle<A>` on native components; the
         // script only holds/passes it, never inspecting its contents.
         builtins.add_type("Handle", DefKind::Struct(StructKind::Value));
+        // `SmolStr` — an opaque foreign string newtype (e.g. `KeyboardInput.text`).
+        // Treated like `Handle`: the script holds it as a whole reflect value but
+        // can't yet read its characters (a `.as_str()`-style accessor is future).
+        builtins.add_type("SmolStr", DefKind::Struct(StructKind::Value));
         // `AssetServer` — a token system param (like `Commands`); the script only
         // calls `.load(path)` on it, which returns a `Handle[A]`.
         builtins.add_type("AssetServer", DefKind::Struct(StructKind::Value));
@@ -80,6 +84,10 @@ impl Builtins {
         // calls `.add(value)` on it to insert a freshly built asset and get back
         // a `Handle[A]`. Like `AssetServer`, its value is never inspected.
         builtins.add_type("Assets", DefKind::Struct(StructKind::Value));
+        // `ButtonInput[T]` — a token system param over Bevy's `Res<ButtonInput<T>>`
+        // input state; the script polls it with `.pressed(t)` / `.just_pressed(t)`
+        // / `.just_released(t)` (each returns `bool`). Value never inspected.
+        builtins.add_type("ButtonInput", DefKind::Struct(StructKind::Value));
         builtins.add_type("Commands", DefKind::Struct(StructKind::Value));
         // `Commands::spawn`/`entity` return an `EntityCommands` handle for
         // chaining `.insert(..)` / `.despawn()`.

@@ -9,7 +9,7 @@ pub use host_access::HostAccess;
 pub use intrinsic::IntrinsicRegistry;
 pub use memory::{LinearMemory, TypeLayout};
 pub use op::{
-    Chunk, ConstValue, EffectKind, EnumFieldLayout, HostMethodKind, LeafType, MemField,
-    MemFieldKind, MemLayout, Op, PayloadSlot, StructKind, ValType,
+    Chunk, ConstValue, EffectKind, EnumFieldLayout, LeafType, MemField, MemFieldKind, MemLayout,
+    Op, PayloadSlot, StructKind, ValType,
 };
 pub use vm::{Vm, VmError};

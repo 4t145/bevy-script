@@ -1851,9 +1851,24 @@ impl TypeChecker {
                             self.infer_field_access(&current_ty, &name.name, name.span)
                         }
                         bs_ast::expr::PostfixOp::MethodCall { name, args, .. } => {
-                            // Collect argument types (also type-checks each arg).
-                            let arg_tys: Vec<Ty> =
-                                args.iter().map(|a| self.check_expr(a)).collect();
+                            // Check each arg against the method's declared param
+                            // type so an unsuffixed literal picks up the right
+                            // type (e.g. `x.clamp(2.0, 40.0)` → the `2.0`/`40.0`
+                            // are `f32`, not the default `f64`). Fall back to a
+                            // bare check when the sig or a param is unknown.
+                            let param_tys: Vec<Ty> = match peel_ref(&current_ty) {
+                                Ty::Named { def_id, .. } => self
+                                    .type_map
+                                    .method_sig(*def_id, &name.name)
+                                    .map(|s| s.params.clone())
+                                    .unwrap_or_default(),
+                                _ => Vec::new(),
+                            };
+                            let arg_tys: Vec<Ty> = args
+                                .iter()
+                                .enumerate()
+                                .map(|(i, a)| self.check_expr_expected(a, param_tys.get(i)))
+                                .collect();
                             // Only the final op sees the outer expected type
                             // (bidirectional): e.g. `let m: Handle[Mesh] =
                             // assets.load("x")` resolves the load's asset type.
@@ -2197,6 +2212,16 @@ impl TypeChecker {
                 },
                 None => Ty::Error,
             };
+        }
+
+        // `ButtonInput[T]::pressed(t)` / `just_pressed` / `just_released` poll the
+        // input state and return `bool`. The argument `t` is a value of `T` (the
+        // receiver's type arg, e.g. `KeyCode`) — validated as an ordinary arg.
+        if let Ty::Named { def_id, .. } = inner
+            && self.def_map.get(*def_id).map(|d| d.name.as_str()) == Some("ButtonInput")
+            && matches!(method_name, "pressed" | "just_pressed" | "just_released")
+        {
+            return self.named_builtin("bool");
         }
 
         // Cross-entity random access: `query.get(entity)` / `get_mut(entity)`

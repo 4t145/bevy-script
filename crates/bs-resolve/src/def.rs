@@ -129,13 +129,21 @@ pub enum Namespace {
 pub struct ModuleScope {
     type_ns: HashMap<String, DefId>,
     value_ns: HashMap<String, DefId>,
+    /// Names brought in by a *private* `use` (as opposed to `pub use` or a
+    /// native declaration). These resolve locally ([`lookup`](Self::lookup)) but
+    /// are **not** re-exported — [`iter`](Self::iter), the glob-import surface,
+    /// skips them, matching Rust's `use` (private) vs `pub use` (re-export).
+    private_imports: std::collections::HashSet<(Namespace, String)>,
     /// Parent module in the hierarchy. `None` for the root module.
     parent: Option<ModuleId>,
 }
 
 impl ModuleScope {
-    /// Insert a name→DefId mapping in the given namespace.
+    /// Insert a name→DefId mapping in the given namespace. This is a *public*
+    /// entry (native declaration or `pub use`) — visible to glob re-export.
     pub fn insert(&mut self, ns: Namespace, name: String, id: DefId) {
+        // A public insert overrides any prior private-import marker for the name.
+        self.private_imports.remove(&(ns, name.clone()));
         match ns {
             Namespace::Type => {
                 self.type_ns.insert(name, id);
@@ -146,7 +154,27 @@ impl ModuleScope {
         }
     }
 
-    /// Look up a single name in a namespace within this module.
+    /// Insert a name→DefId mapping brought in by a private `use`: resolvable
+    /// locally but not re-exported through glob imports.
+    pub fn insert_private(&mut self, ns: Namespace, name: String, id: DefId) {
+        self.private_imports.insert((ns, name.clone()));
+        match ns {
+            Namespace::Type => {
+                self.type_ns.insert(name, id);
+            }
+            Namespace::Value => {
+                self.value_ns.insert(name, id);
+            }
+        }
+    }
+
+    /// Number of name→DefId entries in this module (both namespaces).
+    pub fn name_count(&self) -> usize {
+        self.type_ns.len() + self.value_ns.len()
+    }
+
+    /// Look up a single name in a namespace within this module (sees both public
+    /// entries and private imports).
     pub fn lookup(&self, ns: Namespace, name: &str) -> Option<DefId> {
         match ns {
             Namespace::Type => self.type_ns.get(name).copied(),
@@ -154,16 +182,28 @@ impl ModuleScope {
         }
     }
 
-    /// Iterate over all (name, DefId) pairs in both namespaces.
+    /// Iterate over the module's **re-exportable** (name, DefId) pairs — public
+    /// entries only, skipping private imports. This is what glob imports read.
     pub fn iter(&self) -> impl Iterator<Item = (Namespace, &str, DefId)> {
-        self.type_ns
+        let type_iter = self
+            .type_ns
             .iter()
-            .map(|(n, id)| (Namespace::Type, n.as_str(), *id))
-            .chain(
-                self.value_ns
-                    .iter()
-                    .map(|(n, id)| (Namespace::Value, n.as_str(), *id)),
-            )
+            .filter(|(n, _)| {
+                !self
+                    .private_imports
+                    .contains(&(Namespace::Type, (*n).clone()))
+            })
+            .map(|(n, id)| (Namespace::Type, n.as_str(), *id));
+        let value_iter = self
+            .value_ns
+            .iter()
+            .filter(|(n, _)| {
+                !self
+                    .private_imports
+                    .contains(&(Namespace::Value, (*n).clone()))
+            })
+            .map(|(n, id)| (Namespace::Value, n.as_str(), *id));
+        type_iter.chain(value_iter)
     }
 }
 
@@ -224,6 +264,13 @@ impl DefMap {
         &mut self.modules[id.0 as usize]
     }
 
+    /// Total number of name→DefId entries across all module scopes (both
+    /// namespaces). Used to detect a fixpoint when resolving `use` imports
+    /// iteratively (re-running until no new alias appears).
+    pub fn total_name_count(&self) -> usize {
+        self.modules.iter().map(|m| m.name_count()).sum()
+    }
+
     /// The root module's id (always 0).
     pub const fn root_module() -> ModuleId {
         ModuleId(0)
@@ -255,6 +302,18 @@ impl DefMap {
     /// an existing def under a (possibly different) name.
     pub fn insert_alias(&mut self, module: ModuleId, ns: Namespace, name: String, id: DefId) {
         self.module_mut(module).insert(ns, name, id);
+    }
+
+    /// Insert a *private*-import alias (a plain `use`): resolvable in `module`
+    /// but not re-exported through glob imports. See [`ModuleScope::iter`].
+    pub fn insert_alias_private(
+        &mut self,
+        module: ModuleId,
+        ns: Namespace,
+        name: String,
+        id: DefId,
+    ) {
+        self.module_mut(module).insert_private(ns, name, id);
     }
 
     /// Look up a single-segment name in the root module's namespace.

@@ -16,8 +16,9 @@ bevy_reflect.workspace = true
 bevy_math.workspace = true
 bevy_asset.workspace = true
 bevy_utils.workspace = true
+bevy_transform.workspace = true
+bevy_input = { version = "0.19", features = ["mouse", "keyboard"] }
 tracing = "0.1"
 
 [dev-dependencies]
-bevy_transform.workspace = true
 bevy_color = "0.19"

@@ -504,7 +504,12 @@ impl MirBuilder {
     /// 注册 pattern 中引入的局部变量。
     fn register_pattern_locals(&mut self, pattern: &Pattern) {
         match &pattern.base {
-            PatternBase::Path(path) if path.segments.len() == 1 => {
+            // A single-segment path that resolves to a unit variant (`None`,
+            // `State::Running` written unqualified) binds nothing — it's matched
+            // by discriminant, not captured. Only a non-variant path is a binding.
+            PatternBase::Path(path)
+                if path.segments.len() == 1 && self.resolve_variant_idx(path).is_none() =>
+            {
                 let ident = &path.segments[0];
                 if !self.name_map.contains_key(&ident.name) {
                     let mut decl = LocalDecl::user(ident.name.clone(), pattern.mutable, ident.span);
@@ -2542,8 +2547,14 @@ impl MirBuilder {
             }
         }
 
-        // 解析函数路径得到 DefId。
-        let func = self.resolve_func(&pc.path, span);
+        // 关联函数(无 receiver 的 `impl` 方法),如 `Transform::from_translation(v)`:
+        // 路径前缀解析为类型,末段是该类型 `method_sigs` 里的方法名。发成
+        // `Operand::Method`,好让 mir→vm 走 intrinsic import 分派(而不是当普通
+        // 自由函数去查不存在的函数体)。有 receiver 的方法走 postfix `.method()`
+        // 路径,不经过这里。
+        let func = self
+            .associated_method_operand(&pc.path)
+            .unwrap_or_else(|| self.resolve_func(&pc.path, span));
 
         let temp = self.new_temp(span);
         self.emit_storage_live(temp, span);
@@ -2563,6 +2574,33 @@ impl MirBuilder {
         );
         self.current_block = next_block;
         Place::local(temp)
+    }
+
+    /// If `path` names an associated function (a no-receiver `impl` method like
+    /// `Transform::from_translation`) — its prefix resolves to a type that has a
+    /// method by the path's last segment — return the `Operand::Method` for it.
+    /// Returns `None` for free functions and receiver methods.
+    fn associated_method_operand(&self, path: &bs_ast::ident::Path) -> Option<Operand> {
+        use bs_resolve::{Namespace, PathResolution};
+
+        if path.segments.len() < 2 {
+            return None;
+        }
+        let def_map = self.def_map.as_ref()?;
+        let type_map = self.type_map.as_ref()?;
+        let method_name = path.segments.last()?;
+        // The prefix (all but the last segment) must resolve to a type.
+        let mut prefix = path.clone();
+        prefix.segments.pop();
+        let PathResolution::Resolved(type_def_id) =
+            def_map.resolve_path_from(Namespace::Type, &prefix, self.module)?;
+        type_map
+            .method_sigs
+            .contains_key(&(type_def_id, method_name.name.clone()))
+            .then(|| Operand::Method {
+                type_def_id,
+                method_name: method_name.clone(),
+            })
     }
 
     /// 解析函数路径得到 `Operand::FnPtr(DefId)`。
@@ -2778,18 +2816,27 @@ impl MirBuilder {
             .unwrap_or_default()
     }
 
-    /// 从 place 的 LocalDecl::ty 提取 DefId。
-    /// 用于方法调用时确定 receiver 的类型。
+    /// The `DefId` of a place's *value* type, following `Field` projections into
+    /// nested struct fields. Used to key a method call by its receiver's type —
+    /// e.g. `s.pitch.cos()` must resolve to `f32`, not `s`'s type `S`, so the
+    /// intrinsic `(f32, cos)` is found rather than looked up under `S`.
     fn place_type_def_id(&self, place: &Place) -> Option<DefId> {
-        let ty = &self.body.local_decls[place.local].ty;
-        match ty {
-            bs_types::ty::Ty::Named { def_id, .. } => Some(*def_id),
-            bs_types::ty::Ty::Ref { inner, .. } => match inner.as_ref() {
-                bs_types::ty::Ty::Named { def_id, .. } => Some(*def_id),
-                _ => None,
-            },
-            _ => None,
+        let mut current = named_def_id(&self.body.local_decls[place.local].ty)?;
+        for elem in &place.projection {
+            let ProjectionElem::Field(name) = elem else {
+                // Tuple index / index / deref / downcast don't carry a named
+                // field type to follow here; stop at the last resolvable type.
+                continue;
+            };
+            let field_ty = self
+                .type_map
+                .as_ref()?
+                .struct_fields(current)?
+                .iter()
+                .find_map(|(n, ty)| (*n == name.name).then_some(ty))?;
+            current = named_def_id(field_ty)?;
         }
+        Some(current)
     }
 
     // ===== 辅助方法 =====
@@ -2812,6 +2859,16 @@ impl MirBuilder {
                 kind: StatementKind::Assign(Box::new((place, rvalue))),
             },
         );
+    }
+}
+
+/// The `DefId` of a `Named` type (unwrapping a leading `&`/`&mut`). `None` for
+/// non-nominal types (tuples, refs-to-non-named, etc.).
+fn named_def_id(ty: &bs_types::ty::Ty) -> Option<DefId> {
+    match ty {
+        bs_types::ty::Ty::Named { def_id, .. } => Some(*def_id),
+        bs_types::ty::Ty::Ref { inner, .. } => named_def_id(inner),
+        _ => None,
     }
 }
 

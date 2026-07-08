@@ -185,6 +185,8 @@ const STD_SOURCES: &[(&str, &str)] = &[
     ("mesh", include_str!("../../../std/mesh.bs")),
     ("pbr", include_str!("../../../std/pbr.bs")),
     ("sprite", include_str!("../../../std/sprite.bs")),
+    ("input", include_str!("../../../std/input.bs")),
+    ("keyboard", include_str!("../../../std/keyboard.bs")),
 ];
 
 /// Load the standard library as a `LoadedModule` tree.

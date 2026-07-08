@@ -69,6 +69,8 @@ kw_match       = @{ "match"       ~ !ident_char }
 kw_let         = @{ "let"         ~ !ident_char }
 kw_mut         = @{ "mut"         ~ !ident_char }
 kw_pub         = @{ "pub"         ~ !ident_char }
+kw_crate       = @{ "crate"       ~ !ident_char }
+kw_super       = @{ "super"       ~ !ident_char }
 kw_move        = @{ "move"        ~ !ident_char }
 kw_self        = @{ "self"        ~ !ident_char }
 kw_as          = @{ "as"          ~ !ident_char }
@@ -238,7 +240,26 @@ inner_char = {
 // 3. Module system
 // ============================================================
 
-use_decl = { kw_use ~ use_tree ~ t_semi }
+// Visibility modifier, modeled on Rust:
+//   (nothing)      → private (module-local)
+//   pub            → public
+//   pub(crate)     → visible within the crate
+//   pub(self)      → same as private (explicit)
+//   pub(super)     → visible to the parent module
+//   pub(in path)   → visible within the given ancestor module path
+// Only `pub` vs private is acted on today; the restricted forms parse so the
+// grammar is stable as scoping is refined.
+vis = {
+    kw_pub ~ (t_lparen ~ vis_restriction ~ t_rparen)?
+}
+vis_restriction = {
+    kw_crate
+    | kw_self
+    | kw_super
+    | kw_in ~ path
+}
+
+use_decl = { vis? ~ kw_use ~ use_tree ~ t_semi }
 
 use_tree = {
     path ~ t_colon2 ~ ( t_lbrace ~ use_group ~ t_rbrace | "*" )

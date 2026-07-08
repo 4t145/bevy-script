@@ -5,6 +5,7 @@
 //! - MIR lowering (`MirBuilder` — AST → MIR)
 //! - Borrow checker (`mir::borrow::check` — Polonius-based)
 
+pub mod host_method;
 pub mod intrinsic;
 pub mod mir;
 

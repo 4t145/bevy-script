@@ -12,11 +12,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use bevy_app::{App, PreUpdate};
 use bevy_asset::{Asset, AssetServer, Assets, Handle};
 use bevy_ecs::component::{Component, ComponentId};
+use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::resource::Resource;
+use bevy_ecs::system::ResMut;
 use bevy_ecs::world::World;
-use bevy_reflect::{FromReflect, GetTypeRegistration, PartialReflect};
+use bevy_reflect::{FromReflect, GetTypeRegistration, PartialReflect, Reflect};
 use bs_resolve::{DefId, DefMap};
 use bs_types::TypeMap;
 
@@ -153,6 +156,128 @@ impl NativeAssetRegistry {
             .get(name)
             .ok_or_else(|| format!("no `add` binding for source type `{name}`"))?;
         (adder.insert)(world, handle, value)
+    }
+}
+
+/// Queries a snapshot of a `ButtonInput<T>` (cloned out of the World at run
+/// start): rebuilds the button value from its reflect form, runs the query
+/// selected by `method`, returns whether it's set. `None` if the reflect value
+/// isn't a valid `T`. `'static` — holds the cloned input, no World borrow.
+pub(crate) type ButtonPollFn = Arc<dyn Fn(u32, &dyn PartialReflect) -> Option<bool> + Send + Sync>;
+
+/// Builds a [`ButtonPollFn`] by cloning the `ButtonInput<T>` resource out of the
+/// `World` (read-only). `None` if the resource is absent. Cloning is cheap (a
+/// few `HashSet`s) and gives the poller a `'static` snapshot — mirrors how the
+/// asset reserver captures a cloned handle provider.
+type MakePollFn = Arc<dyn Fn(&World) -> Option<ButtonPollFn> + Send + Sync>;
+
+/// Maps a script button-type *name* (e.g. `"KeyCode"`) to a factory that
+/// snapshots the World's `ButtonInput<T>` into a poller. The host declares
+/// bindings once via [`bind_button`](Self::bind_button); a script
+/// `input.pressed(KeyCode::Space)` resolves through here (the runtime maps the
+/// `KeyCode` def id to its name).
+#[derive(Resource, Default)]
+pub struct NativeInputRegistry {
+    makers: HashMap<String, MakePollFn>,
+}
+
+impl NativeInputRegistry {
+    /// Create an empty registry.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind the script button-type named `name` to the native Bevy button `B`
+    /// (e.g. `KeyCode`), so `input.pressed(name::Variant)` polls the World's
+    /// `ButtonInput<B>` resource.
+    pub fn bind_button<B>(&mut self, name: impl Into<String>)
+    where
+        B: Copy + Eq + std::hash::Hash + Send + Sync + FromReflect + 'static,
+    {
+        use bevy_input::ButtonInput;
+        use bs_mir::host_method as hm;
+        self.makers.insert(
+            name.into(),
+            Arc::new(|world: &World| {
+                // Snapshot the resource so the poller is `'static` (no World borrow).
+                let input = world.get_resource::<ButtonInput<B>>()?.clone();
+                Some(Arc::new(move |method: u32, button: &dyn PartialReflect| {
+                    let b = B::from_reflect(button)?;
+                    Some(match method {
+                        hm::BUTTON_PRESSED => input.pressed(b),
+                        hm::BUTTON_JUST_PRESSED => input.just_pressed(b),
+                        hm::BUTTON_JUST_RELEASED => input.just_released(b),
+                        _ => return None,
+                    })
+                }) as ButtonPollFn)
+            }),
+        );
+    }
+
+    /// Build the poller for button type `name` by snapshotting the World, if
+    /// `name` is bound and its `ButtonInput<T>` resource is present.
+    pub(crate) fn make_poller(&self, name: &str, world: &World) -> Option<ButtonPollFn> {
+        (self.makers.get(name)?)(world)
+    }
+}
+
+/// Installs the per-frame bridge that drains a native Bevy `Messages<M>` into the
+/// script's [`ScriptMessages`](crate::message::ScriptMessages) buffer under the
+/// message's script `DefId` key. Monomorphized over `M`, type-erased here.
+type MessageBridgeFn = Arc<dyn Fn(&mut App, u32) + Send + Sync>;
+
+/// Maps a script message-type *name* to the closure that bridges its native
+/// Bevy `Messages<M>` into the script message buffer. The host declares bindings
+/// once via [`bind_message`](Self::bind_message); a script's `register message X;`
+/// (where `X` is bound here) then reads real Bevy events (`KeyboardInput`,
+/// `MouseMotion`, …) through the normal `reader` mechanism.
+#[derive(Resource, Default)]
+pub struct NativeMessageRegistry {
+    bridges: HashMap<String, MessageBridgeFn>,
+}
+
+impl NativeMessageRegistry {
+    /// Create an empty registry.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind the script message-type named `name` to the native Bevy message `M`
+    /// (e.g. `MouseMotion`), so `register message <name>;` bridges real Bevy
+    /// events into the script's `reader` buffer each frame.
+    pub fn bind_message<M>(&mut self, name: impl Into<String>)
+    where
+        M: Message + Reflect,
+    {
+        self.bridges.insert(
+            name.into(),
+            Arc::new(|app: &mut App, key: u32| {
+                // Drain `Messages<M>` in `PreUpdate` (after Bevy's input systems
+                // populate them) into the script buffer under this message's key.
+                app.add_systems(
+                    PreUpdate,
+                    move |mut reader: MessageReader<M>,
+                          mut script: ResMut<crate::message::ScriptMessages>| {
+                        for msg in reader.read() {
+                            script.write(key, msg.to_dynamic());
+                        }
+                    },
+                );
+            }),
+        );
+    }
+
+    /// Whether `name` has a native message binding.
+    pub fn is_bound(&self, name: &str) -> bool {
+        self.bridges.contains_key(name)
+    }
+
+    /// Install the bridge for the message `name` on `app` under `key` (the
+    /// message's script `DefId` bits). No-op if `name` isn't bound.
+    pub fn install(&self, name: &str, app: &mut App, key: u32) {
+        if let Some(bridge) = self.bridges.get(name) {
+            bridge(app, key);
+        }
     }
 }
 

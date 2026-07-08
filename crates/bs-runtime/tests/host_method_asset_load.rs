@@ -9,7 +9,7 @@ use bevy_app::App;
 use bevy_asset::{Asset, AssetApp, AssetPlugin, AssetServer, Handle};
 use bevy_reflect::TypePath;
 use bs_runtime::HostArena;
-use bs_vm::{Chunk, ConstValue, HostMethodKind, IntrinsicRegistry, Op, Vm};
+use bs_vm::{Chunk, ConstValue, IntrinsicRegistry, Op, Vm};
 
 #[derive(Asset, TypePath)]
 struct Mesh;
@@ -39,9 +39,9 @@ fn host_method_asset_load_returns_handle_slot() {
         const_idx: path_const,
     });
     chunk.push_op(Op::HostMethod {
-        kind: HostMethodKind::AssetLoad,
+        method: bs_mir::host_method::ASSET_LOAD,
         key: MESH_KEY,
-        layout: bs_vm::MemLayout::empty(),
+        args: vec![bs_vm::MemFieldKind::Str],
     });
     chunk.push_op(Op::Return);
     chunk.local_count = 0;

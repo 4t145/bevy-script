@@ -13,6 +13,16 @@
 
 struct Vec2 { x: f32, y: f32 }
 struct Vec3 { x: f32, y: f32, z: f32 }
+
+// Vector operations mirror `glam::Vec3` — the host implements them by calling
+// the real glam methods, so results match Bevy exactly.
+impl Vec3 {
+    #[intrinsic] fn length(&self) -> f32;
+    #[intrinsic] fn normalize(&self) -> Vec3;
+    #[intrinsic] fn dot(&self, other: Vec3) -> f32;
+    #[intrinsic] fn cross(&self, other: Vec3) -> Vec3;
+    #[intrinsic] fn distance(&self, other: Vec3) -> f32;
+}
 struct Vec4 { x: f32, y: f32, z: f32, w: f32 }
 struct Quat { x: f32, y: f32, z: f32, w: f32 }
 

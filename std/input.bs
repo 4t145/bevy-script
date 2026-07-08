@@ -1,0 +1,37 @@
+// Standard library — Bevy user-input messages (`bevy_input`).
+//
+// These mirror `bevy`'s input event types 1:1 so a script `reader` consumes real
+// input. The host binds each name to its native Bevy message via
+// `NativeMessageRegistry::bind_message`, and a per-frame bridge drains
+// `Messages<M>` into the script's message buffer — so `reader motion: MouseMotion`
+// reads actual mouse-move events.
+//
+// A message struct must mirror the Bevy type's fields exactly (the bridge copies
+// the whole reflect value); declare every field the event has.
+
+// `bevy_input::mouse::MouseMotion` — relative pointer movement since last frame.
+#[message] struct MouseMotion { delta: Vec2 }
+
+// Whether a button is pressed or released (`bevy_input::ButtonState`). Variant
+// order must match Bevy exactly — the reflect bridge maps variants by index.
+enum ButtonState { Pressed, Released }
+
+// A mouse button (`bevy_input::mouse::MouseButton`). Variant order matches Bevy.
+enum MouseButton { Left, Right, Middle, Back, Forward, Other(u16) }
+
+// `bevy_input::mouse::MouseButtonInput` — a mouse button press/release event.
+// `window` is the `Entity` that received the input.
+#[message] struct MouseButtonInput { button: MouseButton, state: ButtonState, window: Entity }
+
+// The unit of a `MouseWheel` scroll delta (`bevy_input::mouse::MouseScrollUnit`).
+// Variant order matches Bevy.
+enum MouseScrollUnit { Line, Pixel }
+
+// The phase of a touch/scroll input (`bevy_input::touch::TouchPhase`). A mouse
+// wheel always reports `Moved`. Variant order matches Bevy.
+enum TouchPhase { Started, Moved, Ended, Canceled }
+
+// `bevy_input::mouse::MouseWheel` — a mouse wheel scroll event. `x`/`y` are the
+// horizontal/vertical scroll amounts in `unit`; `window` is the receiving
+// `Entity`.
+#[message] struct MouseWheel { unit: MouseScrollUnit, x: f32, y: f32, window: Entity, phase: TouchPhase }

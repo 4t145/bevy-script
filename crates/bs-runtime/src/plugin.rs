@@ -239,6 +239,26 @@ impl ScriptPlugin {
         }
     }
 
+    /// If `def_id`'s message name is bound in the World's [`NativeMessageRegistry`],
+    /// install its per-frame bridge (drains the native Bevy `Messages<M>` into the
+    /// script buffer under this message's `DefId` key). No-op otherwise, leaving a
+    /// script-declared `#[message]` to use its own dynamic buffer.
+    fn install_native_message_bridge(&self, app: &mut App, def_id: DefId) {
+        let Some(name) = self.def_map.get(def_id).map(|d| d.name.to_string()) else {
+            return;
+        };
+        // Take the registry out so the bridge closure can borrow `&mut App`, then
+        // restore it (mirrors the component/resource native paths).
+        let Some(native) = app
+            .world_mut()
+            .remove_resource::<crate::native::NativeMessageRegistry>()
+        else {
+            return;
+        };
+        native.install(&name, app, def_id.0);
+        app.world_mut().insert_resource(native);
+    }
+
     /// Register a `register resource X;` directive: native (bound in
     /// `NativeTypeRegistry`) or dynamic, mirroring the component path.
     fn register_resource_directive(
@@ -273,18 +293,27 @@ impl ScriptPlugin {
             self.intrinsics.clone(),
             artifact.import_keys.clone(),
         );
-        // Give the system the asset-type def id → name map so `assets.load`
-        // (which carries the asset type's def id) can find its loader at run time.
-        system.set_asset_key_names(self.asset_type_names());
+        // Give the system the type def id → name map so run-time host methods
+        // (`assets.load`/`assets.add`, `input.pressed`) can resolve their def-id
+        // key against the native registries.
+        system.set_type_key_names(self.type_key_names());
         Some(system)
     }
 
-    /// Map every declared type's def id → its name, for resolving `assets.load`
-    /// asset-type keys at run time against the `NativeAssetRegistry`.
-    fn asset_type_names(&self) -> std::collections::HashMap<u32, String> {
+    /// Map every named nominal type (struct **and** enum) def id → its script
+    /// name. Used at run time to resolve a def-id key against the native
+    /// registries: asset loaders/reservers key on struct names (`Cuboid`,
+    /// `StandardMaterial`), button pollers on enum names (`KeyCode`,
+    /// `MouseButton`). A name absent from a given registry is simply skipped.
+    fn type_key_names(&self) -> std::collections::HashMap<u32, String> {
         self.def_map
             .iter()
-            .filter(|def| matches!(def.kind, bs_resolve::DefKind::Struct(_)))
+            .filter(|def| {
+                matches!(
+                    def.kind,
+                    bs_resolve::DefKind::Struct(_) | bs_resolve::DefKind::Enum
+                )
+            })
             .map(|def| (def.id.0, def.name.to_string()))
             .collect()
     }
@@ -317,6 +346,11 @@ impl Plugin for ScriptPlugin {
                 ) {
                     tracing::warn!(plugin = %self.name, error = %e, "register message failed");
                 }
+                // If the message name is bound to a native Bevy message
+                // (`KeyboardInput`, `MouseMotion`, …), install the per-frame
+                // bridge that drains `Messages<M>` into the script buffer, so a
+                // `reader` reads real Bevy events with no further wiring.
+                self.install_native_message_bridge(app, directive.def_id);
                 continue;
             }
             let result = match directive.kind {

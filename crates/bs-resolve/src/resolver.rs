@@ -241,7 +241,74 @@ impl Resolver {
     /// sub-module's namespace). The `module_id` parameter is the
     /// [`ModuleId`] assigned to this module during [`collect_loaded`].
     pub fn resolve_loaded_items(&mut self, loaded: &crate::loader::LoadedModule) {
+        // Resolve `use` imports first, to a fixpoint: a `use a::*` may pull in
+        // names that `a` itself only gained via its own `pub use b::X`, so a
+        // single order-dependent pass can miss re-exports. Re-running until the
+        // alias count stabilizes makes import resolution order-independent.
+        self.resolve_uses_to_fixpoint(loaded, DefMap::root_module());
         self.resolve_loaded_items_in(loaded, DefMap::root_module());
+    }
+
+    /// Resolve `use` imports across a module tree, repeating until no new alias
+    /// appears (a fixpoint). Order-independent — handles glob imports of modules
+    /// whose names come from their own `pub use` re-exports.
+    fn resolve_uses_to_fixpoint(
+        &mut self,
+        loaded: &crate::loader::LoadedModule,
+        root_module: ModuleId,
+    ) {
+        // Bounded so a pathological cycle can't loop forever; each pass either
+        // adds ≥1 alias or we stop.
+        let max_passes = 64;
+        for _ in 0..max_passes {
+            let before = self.def_map.total_name_count();
+            self.resolve_uses_in(loaded, root_module);
+            if self.def_map.total_name_count() == before {
+                break;
+            }
+        }
+    }
+
+    /// Resolve only the `use` decls in this module (and recurse into children),
+    /// leaving item bodies for the main pass. `use` aliases are idempotent, so
+    /// this is safe to run repeatedly for the fixpoint.
+    fn resolve_uses_in(&mut self, loaded: &crate::loader::LoadedModule, module_id: ModuleId) {
+        self.current_module = module_id;
+        let root = self.scopes.push_root();
+        for item in &loaded.module.items {
+            if let ItemKind::Use(d) = &item.kind {
+                self.resolve_use(d, root);
+            }
+        }
+        let child_module_ids = self.child_module_ids(module_id);
+        for (name, child) in &loaded.children {
+            if let Some(child_module_id) = child_module_ids
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, id)| *id)
+            {
+                self.resolve_uses_in(child, child_module_id);
+            }
+        }
+        self.current_module = module_id;
+    }
+
+    /// The `(name, ModuleId)` of each sub-module registered in `module_id`'s type
+    /// namespace (via `mod foo;`).
+    fn child_module_ids(&self, module_id: ModuleId) -> Vec<(String, ModuleId)> {
+        self.def_map
+            .module(module_id)
+            .iter()
+            .filter_map(|(ns, name, def_id)| {
+                if ns != Namespace::Type {
+                    return None;
+                }
+                match self.def_map.get(def_id)?.kind {
+                    DefKind::Module { module_id } => Some((name.to_string(), module_id)),
+                    _ => None,
+                }
+            })
+            .collect()
     }
 
     fn resolve_loaded_items_in(
@@ -252,26 +319,14 @@ impl Resolver {
         self.current_module = module_id;
         let root = self.scopes.push_root();
         for item in &loaded.module.items {
+            // `use` decls were resolved to a fixpoint before this pass.
+            if matches!(item.kind, ItemKind::Use(_)) {
+                continue;
+            }
             self.resolve_item(item, root);
         }
-        // Recursively resolve sub-module items. Each child was assigned a
-        // ModuleId during collect_loaded — we need to find it to recurse.
-        // We scan the current module's type namespace for Module defs.
-        let child_module_ids: Vec<(String, ModuleId)> = self
-            .def_map
-            .module(module_id)
-            .iter()
-            .filter_map(|(ns, name, def_id)| {
-                if ns != Namespace::Type {
-                    return None;
-                }
-                let def = self.def_map.get(def_id)?;
-                match def.kind {
-                    DefKind::Module { module_id } => Some((name.to_string(), module_id)),
-                    _ => None,
-                }
-            })
-            .collect();
+        // Recursively resolve sub-module items.
+        let child_module_ids = self.child_module_ids(module_id);
         for (name, child) in &loaded.children {
             let Some(child_module_id) = child_module_ids
                 .iter()
@@ -603,9 +658,12 @@ impl Resolver {
     /// `use foo::{a, b};` imports each listed name.
     fn resolve_use(&mut self, d: &UseDecl, _scope: ScopeId) {
         use bs_ast::item::UseTree;
+        // `pub use` re-exports (visible to downstream glob imports); a plain
+        // `use` is a private import (resolvable locally, not re-exported).
+        let public = d.visibility == bs_ast::ident::Visibility::Public;
         match &d.tree {
             UseTree::Path { path } => {
-                self.import_path(path, path.segments.last(), d.span);
+                self.import_path(path, path.segments.last(), public, d.span);
             }
             UseTree::Glob { path } => {
                 // Resolve `path` — could be a module or an enum.
@@ -626,7 +684,7 @@ impl Resolver {
                                 .map(|(ns, name, id)| (ns, name.to_string(), id))
                                 .collect();
                             for (ns, name, id) in entries {
-                                self.def_map.insert_alias(self.current_module, ns, name, id);
+                                self.insert_import(ns, name, id, public);
                             }
                         }
                         Some(DefKind::Enum) => {
@@ -637,19 +695,14 @@ impl Resolver {
                             // variant defs into type ns.
                             let variants = self.def_map.enum_variants(target_def_id);
                             for (name, variant_id, ctor_id) in variants {
-                                self.def_map.insert_alias(
-                                    self.current_module,
+                                self.insert_import(
                                     Namespace::Type,
                                     name.clone(),
                                     variant_id,
+                                    public,
                                 );
                                 if let Some(ctor) = ctor_id {
-                                    self.def_map.insert_alias(
-                                        self.current_module,
-                                        Namespace::Value,
-                                        name,
-                                        ctor,
-                                    );
+                                    self.insert_import(Namespace::Value, name, ctor, public);
                                 }
                             }
                         }
@@ -670,10 +723,21 @@ impl Resolver {
                             segments: full_segments.clone(),
                             span: d.span,
                         };
-                        self.import_path(&full_path, full_segments.last(), d.span);
+                        self.import_path(&full_path, full_segments.last(), public, d.span);
                     }
                 }
             }
+        }
+    }
+
+    /// Insert an imported name into the current module — public (re-exportable)
+    /// or private (resolvable locally, not re-exported).
+    fn insert_import(&mut self, ns: Namespace, name: String, id: DefId, public: bool) {
+        if public {
+            self.def_map.insert_alias(self.current_module, ns, name, id);
+        } else {
+            self.def_map
+                .insert_alias_private(self.current_module, ns, name, id);
         }
     }
 
@@ -688,6 +752,7 @@ impl Resolver {
         &mut self,
         path: &bs_ast::ident::Path,
         last_segment: Option<&bs_ast::ident::Ident>,
+        public: bool,
         _span: Span,
     ) {
         let Some(seg) = last_segment else {
@@ -700,8 +765,7 @@ impl Resolver {
                 self.def_map
                     .resolve_path_from(ns, path, self.current_module)
             {
-                self.def_map
-                    .insert_alias(self.current_module, ns, name.clone(), def_id);
+                self.insert_import(ns, name.clone(), def_id, public);
                 imported_any = true;
             }
         }

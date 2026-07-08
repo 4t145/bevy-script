@@ -15,6 +15,7 @@ pub mod compile;
 pub mod driver;
 pub mod dynamic;
 pub mod host;
+pub mod intrinsics;
 pub mod message;
 pub mod native;
 pub mod plugin;
@@ -26,7 +27,9 @@ pub use compile::{CompiledModule, compile_loaded, compile_module, compile_path};
 pub use dynamic::{LeafValue, ScriptComponent};
 pub use host::{HostArena, HostValue};
 pub use message::ScriptMessages;
-pub use native::{NativeAssetRegistry, NativeTypeRegistry};
+pub use native::{
+    NativeAssetRegistry, NativeInputRegistry, NativeMessageRegistry, NativeTypeRegistry,
+};
 pub use plugin::{ScriptLabel, ScriptPlugin, SystemArtifact};
 pub use script_system::ScriptSystem;
 pub use world_bridge::ComponentRegistry;

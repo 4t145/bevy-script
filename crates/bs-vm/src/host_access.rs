@@ -192,28 +192,26 @@ pub trait HostAccess {
 
     // ----- synchronous value-returning host methods -----
 
-    /// Perform a synchronous host method that needs World/host state and returns
-    /// a value ([`Op::HostMethod`]). `kind` selects the method; `key` is a script
-    /// type id the host maps to what it needs (e.g. the asset type for a load);
-    /// `args` are the popped stack words (per [`HostMethodKind::arity`]). Returns
-    /// the `u64` result — typically an arena slot handle for an opaque return
-    /// (e.g. an asset `Handle`).
+    /// Perform a synchronous, value-returning host method ([`Op::HostMethod`]).
+    /// The VM is host-agnostic: `method` is an opaque id the host maps to a
+    /// concrete method, `key` a method-specific type id, `words` the popped
+    /// argument words (one per arg, in push order), and `arg_kinds` how to decode
+    /// each into a value. Returns the `u64` result (often an arena-slot handle
+    /// for an opaque return like an asset `Handle`, or a raw scalar like a bool).
     ///
-    /// One method for the family — new value-returning host methods add a
-    /// [`HostMethodKind`] variant and a match arm here, not a new trait method.
+    /// One trait method for the whole family — exposing a new host method is a
+    /// runtime dispatch arm keyed on `method`, not a new opcode or trait method.
     ///
     /// [`Op::HostMethod`]: crate::op::Op::HostMethod
-    /// [`HostMethodKind`]: crate::op::HostMethodKind
-    /// [`HostMethodKind::arity`]: crate::op::HostMethodKind::arity
     ///
     /// # Errors
-    /// Host-defined (unknown type, load failure).
+    /// Host-defined (unknown method id, load failure).
     fn host_method(
         &mut self,
         memory: &LinearMemory,
-        kind: crate::op::HostMethodKind,
+        method: u32,
         key: u32,
-        args: &[u64],
-        layout: &MemLayout,
+        words: &[u64],
+        arg_kinds: &[crate::op::MemFieldKind],
     ) -> Result<u64, String>;
 }

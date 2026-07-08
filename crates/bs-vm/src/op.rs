@@ -431,13 +431,20 @@ pub enum Op {
     /// One opcode for the family — new value-returning host methods add a
     /// [`HostMethodKind`] variant + a host match arm, not a new opcode.
     HostMethod {
-        kind: HostMethodKind,
+        /// Opaque host-method id — which method to invoke. The VM is host-agnostic:
+        /// it pops the args, calls the host's method `#method`, and pushes the
+        /// result. What method `#method` *is* (asset load, input poll, …) is the
+        /// host's concern; the id is assigned at compile time and dispatched by a
+        /// runtime table (like [`Op::CallImport`]'s `import_idx`).
+        method: u32,
+        /// A method-specific key the host interprets (e.g. an asset/component type
+        /// id). Opaque to the VM.
         key: u32,
-        /// Memory layout of the method's struct argument, when it takes one
-        /// (e.g. `Assets::add` reads a freshly built asset value from linear
-        /// memory). Empty for methods whose args are all scalar stack words
-        /// (e.g. `AssetServer::load`, whose only arg is a string address).
-        layout: MemLayout,
+        /// How to decode each of the method's popped stack words into a reflect
+        /// value the host consumes — one [`MemFieldKind`] per argument, in push
+        /// order. The *general* argument channel: any mix of typed values (leaf /
+        /// struct / enum / str / opaque).
+        args: Vec<MemFieldKind>,
     },
     /// Call an intrinsic method via import table.
     /// `import_idx` indexes into the VM's import function table.
@@ -584,14 +591,20 @@ pub struct MemField {
     pub kind: MemFieldKind,
 }
 
-/// Whether a [`MemField`] is a leaf scalar, a nested struct (by address), an
-/// enum (a `[u32 tag][payload]` value by address), or an opaque value (its
-/// stored word is a host arena slot, e.g. an asset `Handle`).
+/// How a [`MemField`]'s value is represented, spanning the VM's three value
+/// classes: a leaf scalar (the word *is* the value), a value-by-address (struct
+/// / enum, with a compile-time layout), a variable-length "fat pointer" (a
+/// `String` — the word addresses `[len][bytes]`), or an opaque arena handle.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MemFieldKind {
     Leaf(LeafType),
     Struct(MemLayout),
     Enum(EnumFieldLayout),
+    /// A `String`: a variable-length value whose word is the address of a
+    /// `[u32 len][utf8 bytes]` block in linear memory (the VM string layout).
+    /// Not a [`LeafType`] because it isn't a fixed-width word — it's the first
+    /// of the "fat pointer" value class (`Vec`/`Map` would join it later).
+    Str,
     /// An opaque value the script only holds by handle (e.g. an asset
     /// `Handle[A]`): its linear-memory word is a host arena slot, which the host
     /// resolves to the actual reflect value. Not readable from linear memory
@@ -619,6 +632,10 @@ pub struct EnumFieldLayout {
 pub enum PayloadSlot {
     Leaf(LeafType),
     Struct(MemLayout),
+    /// A nested enum payload (e.g. `KeyCode::Unidentified(NativeKeyCode)`): the
+    /// slot word is the nested enum value's linear-memory address, read per its
+    /// [`EnumFieldLayout`] — the enum analogue of [`PayloadSlot::Struct`].
+    Enum(EnumFieldLayout),
 }
 
 /// A structured deferred host effect (see [`Op::HostEffect`]). One variant per
@@ -653,34 +670,6 @@ impl EffectKind {
             | EffectKind::MsgWrite => 1,
             // Handle + component address.
             EffectKind::Insert => 2,
-        }
-    }
-}
-
-/// A synchronous, value-returning host method (see [`Op::HostMethod`]). One
-/// variant per method; the family shares a single opcode and host method, so
-/// adding one is a variant here plus a host match arm, not a new opcode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostMethodKind {
-    /// `AssetServer::load(path)` — pop a string address (linear memory); load
-    /// the asset of the type named by `key` and return an arena slot holding
-    /// the resulting `Handle`.
-    AssetLoad,
-    /// `Assets::add(value)` — pop the address of a freshly built asset value in
-    /// linear memory (read via the op's layout); insert it into the asset
-    /// collection named by `key` (the *source* type — the host knows what asset
-    /// it converts into) and return an arena slot holding the resulting `Handle`.
-    AssetAdd,
-}
-
-impl HostMethodKind {
-    /// How many stack words this method pops (before pushing its result).
-    pub fn arity(&self) -> usize {
-        match self {
-            // A string (path) address.
-            HostMethodKind::AssetLoad => 1,
-            // The address of the built asset value in linear memory.
-            HostMethodKind::AssetAdd => 1,
         }
     }
 }

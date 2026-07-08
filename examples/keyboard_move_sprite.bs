@@ -1,0 +1,48 @@
+// A sprite you drive with the arrow keys, entirely script-driven. A 2D camera +
+// a solid square; each `KeyboardInput` press nudges the square's `Transform`.
+//
+// Run: bs-run --window examples/keyboard_move_sprite.bs   (built with --features window)
+//
+// Camera2d/Sprite/Transform/KeyboardInput/KeyCode/ButtonState from the std prelude.
+
+system setup(cmds: Commands) {
+    cmds.spawn(Camera2d {});
+    cmds.spawn(Sprite {
+        color: Color::Srgba(Srgba { red: 0.3, green: 0.8, blue: 0.4, alpha: 1.0 }),
+        custom_size: Some(Vec2 { x: 80.0, y: 80.0 }),
+        ..default()
+    });
+}
+
+// Move the square on arrow-key presses. `key.logical_key`/`key.text` are opaque
+// (held, not inspected); we match on the physical `key_code`.
+system move_on_key(
+    query q { s: &Sprite, t: &mut Transform },
+    reader keys: KeyboardInput,
+) {
+    for k in keys {
+        match k.state {
+            ButtonState::Pressed => {
+                for p in q {
+                    match k.key_code {
+                        KeyCode::ArrowLeft => { p.t.translation.x = p.t.translation.x - 20.0; }
+                        KeyCode::ArrowRight => { p.t.translation.x = p.t.translation.x + 20.0; }
+                        KeyCode::ArrowUp => { p.t.translation.y = p.t.translation.y + 20.0; }
+                        KeyCode::ArrowDown => { p.t.translation.y = p.t.translation.y - 20.0; }
+                        _ => {}
+                    }
+                }
+            }
+            ButtonState::Released => {}
+        }
+    }
+}
+
+plugin Scene {
+    register component Camera2d;
+    register component Sprite;
+    register component Transform;
+    register message KeyboardInput;
+    schedule Startup { system setup; }
+    schedule Update { system move_on_key; }
+}

@@ -833,14 +833,14 @@ impl<H: HostAccess> Vm<H> {
                     .map_err(VmError::HostError)?;
                 self.stack.push(result);
             }
-            Op::HostMethod { kind, key, layout } => {
-                let mut args = vec![0u64; kind.arity()];
-                for slot in args.iter_mut().rev() {
+            Op::HostMethod { method, key, args } => {
+                let mut words = vec![0u64; args.len()];
+                for slot in words.iter_mut().rev() {
                     *slot = self.stack.pop().ok_or(VmError::StackUnderflow)?;
                 }
                 let result = self
                     .host
-                    .host_method(&self.memory, kind, key, &args, &layout)
+                    .host_method(&self.memory, method, key, &words, &args)
                     .map_err(VmError::HostError)?;
                 self.stack.push(result);
             }

@@ -1,0 +1,128 @@
+// A 3D cube you orbit with the mouse — right-drag to rotate, wheel to zoom.
+// Entirely script-driven: builds the cube mesh/material, spawns cube + camera +
+// light, and each frame recomputes the camera's `Transform` from an orbit state
+// (yaw/pitch/radius) driven by mouse input.
+//
+// Run: bs-run --window examples/orbit_cube.bs   (built with `--features window`)
+//
+// Input wiring (all bound by the windowed host):
+//   - `input: ButtonInput[MouseButton]` polls whether the right button is held,
+//   - `reader motion: MouseMotion` feeds drag deltas into yaw/pitch,
+//   - `reader wheel: MouseWheel` feeds scroll into the orbit radius.
+//
+// The camera transform uses `Transform::looking_at`, calling Bevy's real
+// look-at math so the view always faces the cube.
+//
+// NOTE: needs a real GPU; under software rendering (llvmpipe / WSL2 without GPU
+// passthrough) the PBR pipeline hangs before the first frame. The orbit logic
+// runs clean headless — see `crates/bs-runtime/tests/orbit_camera.rs`.
+
+// Orbit state: horizontal angle `yaw`, vertical angle `pitch` (radians), and
+// distance `radius` from the origin. Seeded so the camera starts pulled back.
+#[resource] struct Orbit { yaw: f32, pitch: f32, radius: f32 }
+
+// Sensitivity of a drag pixel (radians) and a scroll notch (world units), plus
+// zoom clamp bounds. Named so the input feel is tunable in one place.
+#[resource] struct OrbitConfig { drag_speed: f32, zoom_speed: f32, min_radius: f32, max_radius: f32 }
+
+system setup(
+    cmds: Commands,
+    meshes: Assets[Mesh],
+    materials: Assets[StandardMaterial],
+    resource mut orbit: Orbit,
+    resource mut cfg: OrbitConfig,
+) {
+    // Seed the orbit state + tuning (init resource zero-fills, so set real
+    // starting values here): camera pulled back 8 units, facing the cube.
+    orbit.yaw = 0.0;
+    orbit.pitch = 0.3;
+    orbit.radius = 8.0;
+    cfg.drag_speed = 0.008;
+    cfg.zoom_speed = 0.5;
+    cfg.min_radius = 2.0;
+    cfg.max_radius = 40.0;
+
+    let cube: Handle[Mesh] = meshes.add(Cuboid { half_size: Vec3 { x: 1.0, y: 1.0, z: 1.0 } });
+    let mat: Handle[StandardMaterial] = materials.add(StandardMaterial {
+        base_color: Color::Srgba(Srgba { red: 0.3, green: 0.6, blue: 0.9, alpha: 1.0 }),
+        perceptual_roughness: 0.4,
+        metallic: 0.2,
+        ..default()
+    });
+
+    cmds.spawn(Mesh3d(cube))
+        .insert(MeshMaterial3d(mat))
+        .insert(Transform {
+            translation: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+            rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+            scale: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        });
+
+    // The orbit camera. Its Transform is overwritten every frame by `orbit`.
+    cmds.spawn(Camera3d {})
+        .insert(Transform {
+            translation: Vec3 { x: 0.0, y: 0.0, z: 8.0 },
+            rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+            scale: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        });
+
+    cmds.spawn(PointLight { intensity: 4000000.0, range: 40.0, ..default() })
+        .insert(Transform {
+            translation: Vec3 { x: 4.0, y: 6.0, z: 8.0 },
+            rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+            scale: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        });
+}
+
+// Update the orbit state from mouse input, then place the camera on the sphere
+// around the origin and look at it. `&Camera3d` restricts the write to the
+// camera's Transform (not the cube/light).
+system orbit(
+    resource mut orbit: Orbit,
+    resource cfg: OrbitConfig,
+    query cam { c: &Camera3d, t: &mut Transform },
+    reader motion: MouseMotion,
+    reader wheel: MouseWheel,
+    input: ButtonInput[MouseButton],
+) {
+    // Right-drag rotates: accumulate motion deltas into yaw/pitch.
+    if input.pressed(MouseButton::Right) {
+        for m in motion {
+            orbit.yaw = orbit.yaw + m.delta.x * cfg.drag_speed;
+            orbit.pitch = orbit.pitch + m.delta.y * cfg.drag_speed;
+        }
+    }
+    // Clamp pitch to just under straight up/down so the view can't flip.
+    orbit.pitch = orbit.pitch.clamp(-1.5, 1.5);
+
+    // Wheel zooms: scroll up shrinks the radius (move closer).
+    for w in wheel {
+        orbit.radius = (orbit.radius - w.y * cfg.zoom_speed).clamp(cfg.min_radius, cfg.max_radius);
+    }
+
+    // Spherical → Cartesian: place the camera on the orbit sphere.
+    let cp: f32 = orbit.pitch.cos();
+    let pos = Vec3 {
+        x: orbit.radius * cp * orbit.yaw.sin(),
+        y: orbit.radius * orbit.pitch.sin(),
+        z: orbit.radius * cp * orbit.yaw.cos(),
+    };
+    for e in cam {
+        e.t = Transform::from_translation(pos)
+            .looking_at(Vec3 { x: 0.0, y: 0.0, z: 0.0 }, Vec3 { x: 0.0, y: 1.0, z: 0.0 });
+    }
+}
+
+plugin Scene {
+    register component Camera3d;
+    register component PointLight;
+    register component Transform;
+    register component Mesh3d;
+    register component MeshMaterial3d;
+    register resource Orbit;
+    register resource OrbitConfig;
+    init resource Orbit;
+    init resource OrbitConfig;
+    schedule Startup { system setup; }
+    schedule Update { system orbit; }
+}

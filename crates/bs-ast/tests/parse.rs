@@ -142,6 +142,49 @@ fn no_attributes_yields_empty_vec() {
 }
 
 #[test]
+fn use_forms_parse_with_visibility() {
+    use bs_ast::ident::Visibility;
+    use bs_ast::item::UseTree;
+
+    // Plain `use` → private; `pub use` → public. Glob and group both parse.
+    let cases = [
+        ("use foo::Bar;", Visibility::Private, "path"),
+        ("pub use foo::Bar;", Visibility::Public, "path"),
+        ("use foo::*;", Visibility::Private, "glob"),
+        ("pub use foo::*;", Visibility::Public, "glob"),
+        ("use foo::{a, b};", Visibility::Private, "group"),
+        ("pub use foo::{a, b};", Visibility::Public, "group"),
+    ];
+    for (src, vis, shape) in cases {
+        let module = parse(src).unwrap_or_else(|e| panic!("`{src}` should parse: {e}"));
+        let ItemKind::Use(u) = &module.items[0].kind else {
+            panic!("`{src}` should be a use item");
+        };
+        assert_eq!(u.visibility, vis, "visibility of `{src}`");
+        let got = match &u.tree {
+            UseTree::Path { .. } => "path",
+            UseTree::Glob { .. } => "glob",
+            UseTree::Group { .. } => "group",
+        };
+        assert_eq!(got, shape, "tree shape of `{src}`");
+    }
+}
+
+#[test]
+fn pub_use_restricted_forms_parse() {
+    // Rust-style restricted visibility on `use` should at least parse (only
+    // pub-vs-private is acted on today; these fold to public).
+    for src in [
+        "pub(crate) use foo::Bar;",
+        "pub(super) use foo::Bar;",
+        "pub(self) use foo::Bar;",
+        "pub(in a::b) use foo::Bar;",
+    ] {
+        parse(src).unwrap_or_else(|e| panic!("`{src}` should parse: {e}"));
+    }
+}
+
+#[test]
 fn std_bs_parses() {
     // Root lib.bs — just mod declarations.
     let module = parse(STD).expect("lib.bs should parse");
@@ -157,8 +200,8 @@ fn std_bs_parses() {
         .collect();
     assert_eq!(
         mod_names.len(),
-        14,
-        "lib.bs should have 14 mod declarations"
+        16,
+        "lib.bs should have 16 mod declarations"
     );
     assert!(mod_names.contains(&"primitives".to_string()));
     assert!(mod_names.contains(&"string".to_string()));
@@ -173,6 +216,8 @@ fn std_bs_parses() {
     assert!(mod_names.contains(&"mesh".to_string()));
     assert!(mod_names.contains(&"pbr".to_string()));
     assert!(mod_names.contains(&"sprite".to_string()));
+    assert!(mod_names.contains(&"input".to_string()));
+    assert!(mod_names.contains(&"keyboard".to_string()));
     assert!(mod_names.contains(&"color".to_string()));
 }
 

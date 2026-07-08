@@ -28,54 +28,70 @@ mod light;
 mod mesh;
 mod pbr;
 mod sprite;
+mod input;
+mod keyboard;
 
 // Re-export Range types from ops.
-use ops::Range;
-use ops::RangeInclusive;
-use ops::RangeFrom;
-use ops::RangeTo;
-use ops::RangeToInclusive;
-use ops::RangeFull;
+pub use ops::Range;
+pub use ops::RangeInclusive;
+pub use ops::RangeFrom;
+pub use ops::RangeTo;
+pub use ops::RangeToInclusive;
+pub use ops::RangeFull;
 
 // Re-export Iterator interfaces from iter.
-use iter::Iterator;
-use iter::IntoIterator;
+pub use iter::Iterator;
+pub use iter::IntoIterator;
 
 // Re-export Index / IndexMut from ops.
-use ops::Index;
-use ops::IndexMut;
+pub use ops::Index;
+pub use ops::IndexMut;
 
 // Re-export math types.
-use math::Vec2;
-use math::Vec3;
-use math::Vec4;
-use math::Quat;
-use math::Mat2;
-use math::Mat3;
-use math::Mat4;
+pub use math::Vec2;
+pub use math::Vec3;
+pub use math::Vec4;
+pub use math::Quat;
+pub use math::Mat2;
+pub use math::Mat3;
+pub use math::Mat4;
 
 // Re-export scene component types (Bevy components bound by the host).
-use transform::Transform;
-use camera::Camera2d;
-use camera::Camera3d;
-use light::PointLight;
-use light::DirectionalLight;
-use mesh::Mesh;
-use mesh::Cuboid;
-use mesh::Mesh3d;
-use pbr::StandardMaterial;
-use pbr::MeshMaterial3d;
-use sprite::Sprite;
+pub use transform::Transform;
+pub use camera::Camera2d;
+pub use camera::Camera3d;
+pub use light::PointLight;
+pub use light::DirectionalLight;
+pub use mesh::Mesh;
+pub use mesh::Cuboid;
+pub use mesh::Mesh3d;
+pub use pbr::StandardMaterial;
+pub use pbr::MeshMaterial3d;
+pub use sprite::Sprite;
+
+// Re-export input message types (Bevy input events bridged by the host).
+pub use input::MouseMotion;
+pub use input::MouseButtonInput;
+pub use input::MouseButton;
+pub use input::ButtonState;
+pub use input::MouseWheel;
+pub use input::MouseScrollUnit;
+pub use input::TouchPhase;
+pub use keyboard::KeyboardInput;
+pub use keyboard::KeyCode;
+pub use keyboard::Key;
+pub use keyboard::NativeKey;
+pub use keyboard::NativeKeyCode;
 
 // Re-export color types.
-use color::Color;
-use color::Srgba;
-use color::LinearRgba;
-use color::Hsla;
-use color::Hsva;
-use color::Hwba;
-use color::Laba;
-use color::Lcha;
-use color::Oklaba;
-use color::Oklcha;
-use color::Xyza;
+pub use color::Color;
+pub use color::Srgba;
+pub use color::LinearRgba;
+pub use color::Hsla;
+pub use color::Hsva;
+pub use color::Hwba;
+pub use color::Laba;
+pub use color::Lcha;
+pub use color::Oklaba;
+pub use color::Oklcha;
+pub use color::Xyza;

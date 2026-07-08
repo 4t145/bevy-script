@@ -94,6 +94,11 @@ pub struct HostArena {
     /// runtime (it captures each bound source type's handle reserver); `None`
     /// when no asset support is wired, so `assets.add(..)` errors.
     asset_reserver: Option<AssetReserver>,
+    /// Polls a `ButtonInput<T>` resource: `(query method id, button-type key,
+    /// button value) -> pressed?`. Injected per run by the runtime (it captures
+    /// the World's input resources); `None` when no input support is wired, so a
+    /// `ButtonInput` query errors cleanly.
+    button_input_poll: Option<ButtonInputPoll>,
     /// Assets added this run, recorded for the runtime to insert into their
     /// collections after the body finishes: `(source type key, reserved handle,
     /// built source value)`.
@@ -123,6 +128,11 @@ pub type AssetLoader =
 /// [`HostArena::asset_reserver`].
 pub type AssetReserver = Box<dyn Fn(u32) -> Result<Box<dyn PartialReflect>, String> + Send + Sync>;
 
+/// Polls a `ButtonInput<T>` resource: `(query method id, button-type key, button
+/// value) -> pressed?`. See [`HostArena::button_input_poll`].
+pub type ButtonInputPoll =
+    Box<dyn Fn(u32, u32, &dyn PartialReflect) -> Result<bool, String> + Send + Sync>;
+
 /// A queued `Commands` entity operation, built up by `spawn`/`entity` +
 /// chained `insert`/`despawn`, and applied in `apply_deferred`.
 pub struct PendingEntity {
@@ -148,6 +158,7 @@ impl HostArena {
             pending_messages: Vec::new(),
             asset_loader: None,
             asset_reserver: None,
+            button_input_poll: None,
             pending_asset_inserts: Vec::new(),
         }
     }
@@ -156,6 +167,12 @@ impl HostArena {
     /// synchronously produce a `Handle` (see [`HostArena::asset_loader`]).
     pub fn set_asset_loader(&mut self, loader: AssetLoader) {
         self.asset_loader = Some(loader);
+    }
+
+    /// Install the button-input poll hook for this run, so `ButtonInput[T]`
+    /// queries (`pressed`/`just_pressed`/`just_released`) can read the resource.
+    pub fn set_button_input_poll(&mut self, poll: ButtonInputPoll) {
+        self.button_input_poll = Some(poll);
     }
 
     /// Install the asset-reserve hook for this run, so `assets.add(value)` can
@@ -488,25 +505,29 @@ impl HostArena {
     pub fn host_method_impl(
         &mut self,
         memory: &LinearMemory,
-        kind: bs_vm::HostMethodKind,
+        method: u32,
         key: u32,
-        args: &[u64],
-        layout: &MemLayout,
+        words: &[u64],
+        arg_kinds: &[MemFieldKind],
     ) -> Result<u64, String> {
-        match kind {
-            bs_vm::HostMethodKind::AssetLoad => {
-                let path = read_vm_string(memory, args[0] as u32);
+        use bs_mir::host_method as hm;
+        match method {
+            hm::ASSET_LOAD => {
+                let path_val = self.decode_arg_value(memory, words, arg_kinds, 0)?;
+                let path = path_val
+                    .try_downcast_ref::<String>()
+                    .ok_or_else(|| "assets.load path argument is not a string".to_string())?;
                 let loader = self.asset_loader.as_ref().ok_or_else(|| {
                     "assets.load called but no asset support is wired".to_string()
                 })?;
-                let handle = loader(key, &path)?;
+                let handle = loader(key, path)?;
                 Ok(self.insert_reflect(handle) as u64)
             }
-            bs_vm::HostMethodKind::AssetAdd => {
-                // Read the freshly built asset value from linear memory, reserve
-                // a handle now (so the script can use it immediately), and record
-                // the value for insertion into its collection at `apply_deferred`.
-                let value = read_struct_from_memory(memory, &self.entries, args[0] as u32, layout)?;
+            hm::ASSET_ADD => {
+                // Read the freshly built asset value, reserve a handle now (so the
+                // script can use it immediately), and record the value for
+                // insertion into its collection at `apply_deferred`.
+                let value = self.decode_arg_value(memory, words, arg_kinds, 0)?;
                 let reserver = self
                     .asset_reserver
                     .as_ref()
@@ -523,7 +544,37 @@ impl HostArena {
                 });
                 Ok(self.insert_reflect(handle_for_slot) as u64)
             }
+            hm::BUTTON_PRESSED | hm::BUTTON_JUST_PRESSED | hm::BUTTON_JUST_RELEASED => {
+                // Poll a `ButtonInput<T>` resource: decode the button value arg,
+                // hand it (with the query kind + button-type key) to the hook that
+                // captured the World's input resources this run.
+                let button = self.decode_arg_value(memory, words, arg_kinds, 0)?;
+                let poll = self.button_input_poll.as_ref().ok_or_else(|| {
+                    "ButtonInput query called but no input support is wired".to_string()
+                })?;
+                let pressed = poll(method, key, button.as_ref())?;
+                Ok(pressed as u64)
+            }
+            other => Err(format!("unknown host method id {other}")),
         }
+    }
+
+    /// Decode host-method argument `i` as a reflect value per its arg spec.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if the arg is out of range or its value can't be read.
+    fn decode_arg_value(
+        &self,
+        memory: &LinearMemory,
+        words: &[u64],
+        arg_kinds: &[MemFieldKind],
+        i: usize,
+    ) -> Result<Box<dyn PartialReflect>, String> {
+        let (Some(word), Some(kind)) = (words.get(i), arg_kinds.get(i)) else {
+            return Err(format!("host method argument {i} missing"));
+        };
+        read_value_by_kind(memory, &self.entries, *word, kind)
     }
 
     /// Resolve a ref-table handle to its `{root, path}`, returning the arena
@@ -745,6 +796,11 @@ impl HostArena {
                     // The word is the nested struct's linear-memory address.
                     let nested =
                         read_struct_from_memory(memory, &self.entries, word as u32, layout)?;
+                    tuple.insert_boxed(nested);
+                }
+                PayloadSlot::Enum(layout) => {
+                    // The word is the nested enum's linear-memory address.
+                    let nested = read_enum_from_memory(memory, &self.entries, word as u32, layout)?;
                     tuple.insert_boxed(nested);
                 }
             }
@@ -999,13 +1055,25 @@ impl bs_vm::HostAccess for HostArena {
     fn host_method(
         &mut self,
         memory: &LinearMemory,
-        kind: bs_vm::HostMethodKind,
+        method: u32,
         key: u32,
-        args: &[u64],
-        layout: &MemLayout,
+        words: &[u64],
+        arg_kinds: &[MemFieldKind],
     ) -> Result<u64, String> {
-        HostArena::host_method_impl(self, memory, kind, key, args, layout)
+        HostArena::host_method_impl(self, memory, method, key, words, arg_kinds)
     }
+}
+
+/// Write a VM string (`[u32 len][bytes...]`) into freshly allocated linear
+/// memory, returning its base address. Inverse of [`read_vm_string`].
+fn write_vm_string(memory: &mut LinearMemory, s: &str) -> u32 {
+    let bytes = s.as_bytes();
+    let addr = memory.alloc(4 + bytes.len() as u32);
+    memory.store_u32(addr, bytes.len() as u32);
+    for (i, &b) in bytes.iter().enumerate() {
+        memory.store_u8(addr + 4 + i as u32, b);
+    }
+    addr
 }
 
 /// Read a VM string (`[u32 len][bytes...]`) at `addr` from linear memory.
@@ -1274,32 +1342,49 @@ fn read_fields_from_memory(
     let mut values = Vec::with_capacity(layout.fields.len());
     for field in &layout.fields {
         let field_addr = addr + field.offset as u32;
-        let value: Box<dyn PartialReflect> = match &field.kind {
-            MemFieldKind::Leaf(ty) => {
-                let word = load_leaf_word(memory, field_addr, *ty);
-                leaf_to_boxed_reflect(*ty, word)?
-            }
-            MemFieldKind::Struct(inner) => {
-                // The field slot holds the nested struct's address.
-                let inner_addr = memory.load_u32(field_addr);
-                read_struct_from_memory(memory, entries, inner_addr, inner)?
-            }
-            MemFieldKind::Enum(enum_layout) => {
-                // The field slot holds the enum value's address:
-                // `[u32 tag][payload slots @ +4, 8 bytes each]`.
-                let enum_addr = memory.load_u32(field_addr);
-                read_enum_from_memory(memory, entries, enum_addr, enum_layout)?
-            }
-            MemFieldKind::Opaque => {
-                // The field word is a host arena slot holding the real value
-                // (e.g. an asset `Handle`); clone it out of the arena.
-                let slot = memory.load_u32(field_addr);
-                read_opaque_slot(entries, slot)?
-            }
+        // Read the field's stack-word representation at its slot: a leaf's bytes
+        // are in-place; a struct/enum/str/opaque slot holds an address/arena-slot.
+        let word = match &field.kind {
+            MemFieldKind::Leaf(ty) => load_leaf_word(memory, field_addr, *ty),
+            MemFieldKind::Struct(_)
+            | MemFieldKind::Enum(_)
+            | MemFieldKind::Str
+            | MemFieldKind::Opaque => memory.load_u32(field_addr) as u64,
         };
+        let value = read_value_by_kind(memory, entries, word, &field.kind)?;
         values.push((field.name.clone(), value));
     }
     Ok(values)
+}
+
+/// Read a single value of kind `kind` from its **stack-word representation**
+/// `word` into a reflect value. This is the general "decode one script value"
+/// entry point shared by struct-field reads and host-method arguments:
+/// - `Leaf`: `word` is the raw value bits.
+/// - `Struct`/`Enum`: `word` is the value's linear-memory address.
+/// - `Opaque`: `word` is a host arena slot.
+///
+/// # Errors
+///
+/// Returns `Err` if a leaf word is invalid or an opaque slot isn't a reflect
+/// value.
+fn read_value_by_kind(
+    memory: &LinearMemory,
+    entries: &[HostEntry],
+    word: u64,
+    kind: &MemFieldKind,
+) -> Result<Box<dyn PartialReflect>, String> {
+    match kind {
+        MemFieldKind::Leaf(ty) => leaf_to_boxed_reflect(*ty, word),
+        MemFieldKind::Struct(inner) => read_struct_from_memory(memory, entries, word as u32, inner),
+        MemFieldKind::Enum(enum_layout) => {
+            read_enum_from_memory(memory, entries, word as u32, enum_layout)
+        }
+        // The word addresses a VM string (`[u32 len][bytes]`); read it as a
+        // reflect `String`.
+        MemFieldKind::Str => Ok(Box::new(read_vm_string(memory, word as u32))),
+        MemFieldKind::Opaque => read_opaque_slot(entries, word as u32),
+    }
 }
 
 /// Clone the reflect value held at arena `slot` (an opaque handle stored in a
@@ -1360,6 +1445,12 @@ fn read_enum_from_memory(
                     let nested = read_struct_from_memory(memory, entries, inner_addr, inner)?;
                     tuple.insert_boxed(nested);
                 }
+                PayloadSlot::Enum(inner) => {
+                    // The slot word is the nested enum's address.
+                    let inner_addr = memory.load_u32(slot_addr);
+                    let nested = read_enum_from_memory(memory, entries, inner_addr, inner)?;
+                    tuple.insert_boxed(nested);
+                }
             }
         }
         DynamicEnum::new_with_index(tag, variant_name.clone(), DynamicVariant::Tuple(tuple))
@@ -1404,6 +1495,15 @@ fn write_struct_to_memory(
                 // Allocate the enum value and store its address in the slot.
                 let enum_addr = write_enum_to_memory(memory, fv, enum_layout)?;
                 memory.store_u32(field_addr, enum_addr);
+            }
+            MemFieldKind::Str => {
+                // Serialize the reflect `String` into a VM string block and store
+                // its address in the slot.
+                let s = fv
+                    .try_downcast_ref::<String>()
+                    .ok_or_else(|| format!("field `{}` is not a String", field.name))?;
+                let str_addr = write_vm_string(memory, s);
+                memory.store_u32(field_addr, str_addr);
             }
             MemFieldKind::Opaque => {
                 // Reading a whole struct with an opaque field back out to script
@@ -1464,6 +1564,10 @@ fn write_enum_to_memory(
             }
             PayloadSlot::Struct(inner) => {
                 let inner_addr = write_struct_to_memory(memory, fv, inner)?;
+                memory.store_u32(slot_addr, inner_addr);
+            }
+            PayloadSlot::Enum(inner) => {
+                let inner_addr = write_enum_to_memory(memory, fv, inner)?;
                 memory.store_u32(slot_addr, inner_addr);
             }
         }

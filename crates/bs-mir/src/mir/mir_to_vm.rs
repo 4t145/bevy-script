@@ -239,10 +239,13 @@ impl<'a> MirToVm<'a> {
     /// Classify a payload operand as a leaf or nested-struct [`PayloadSlot`].
     /// Falls back to a leaf of the operand's `ValType` when it isn't a struct.
     fn operand_payload_slot(&self, operand: &Operand) -> bs_vm::PayloadSlot {
-        if let Some(def_id) = self.operand_def_id(operand)
-            && let Some(layout) = self.mem_layout_of(Some(def_id))
-        {
-            return bs_vm::PayloadSlot::Struct(layout);
+        if let Some(def_id) = self.operand_def_id(operand) {
+            if let Some(layout) = self.enum_field_layout(def_id) {
+                return bs_vm::PayloadSlot::Enum(layout);
+            }
+            if let Some(layout) = self.mem_layout_of(Some(def_id)) {
+                return bs_vm::PayloadSlot::Struct(layout);
+            }
         }
         bs_vm::PayloadSlot::Leaf(LeafType::from(self.operand_val_type(operand)))
     }
@@ -321,9 +324,9 @@ impl<'a> MirToVm<'a> {
                         self.emit_string_operand(arg);
                     }
                     self.chunk.push_op(Op::HostMethod {
-                        kind: bs_vm::HostMethodKind::AssetLoad,
+                        method: crate::host_method::ASSET_LOAD,
                         key: asset_key,
-                        layout: bs_vm::MemLayout::empty(),
+                        args: vec![bs_vm::MemFieldKind::Str],
                     });
                     self.emit_store_place(destination);
                     if let Some(target_bb) = target {
@@ -346,9 +349,32 @@ impl<'a> MirToVm<'a> {
                         .mem_layout_of(Some(src_def))
                         .unwrap_or_else(bs_vm::MemLayout::empty);
                     self.chunk.push_op(Op::HostMethod {
-                        kind: bs_vm::HostMethodKind::AssetAdd,
+                        method: crate::host_method::ASSET_ADD,
                         key: src_def.0,
-                        layout,
+                        args: vec![bs_vm::MemFieldKind::Struct(layout)],
+                    });
+                    self.emit_store_place(destination);
+                    if let Some(target_bb) = target {
+                        let op_idx = self.chunk.push_op(Op::Jump(0));
+                        self.pending_jumps.push((op_idx, *target_bb));
+                    }
+                    return;
+                }
+                // `ButtonInput[T]::pressed/just_pressed/just_released(t)` →
+                // `HostMethod { ButtonInput(query), key = T's def_id, args = [t] }`.
+                // `key` is the button type (e.g. `KeyCode`) so the host reads the
+                // right `ButtonInput<T>` resource; `args[1]` (`t`) is decoded per
+                // its `MemFieldKind` (an enum value for KeyCode/MouseButton).
+                if let Some(method) = self.button_input_method(func)
+                    && let Some(arg) = args.get(1)
+                    && let Some(arg_def) = self.operand_type_def_id(arg)
+                    && let Some(kind) = self.ty_mem_field_kind(&Ty::named(arg_def))
+                {
+                    self.emit_operand(arg);
+                    self.chunk.push_op(Op::HostMethod {
+                        method,
+                        key: arg_def.0,
+                        args: vec![kind],
                     });
                     self.emit_store_place(destination);
                     if let Some(target_bb) = target {
@@ -1044,10 +1070,15 @@ impl<'a> MirToVm<'a> {
             return None;
         };
         let name = self.def_map?.get(*def_id)?.name.as_str();
-        // An opaque handle field (`Handle[A]`): its linear-memory word is a host
-        // arena slot, resolved to the real reflect value by the host.
-        if name == "Handle" {
+        // An opaque field (asset `Handle[A]`, `SmolStr`, …): its linear-memory
+        // word is a host arena slot, resolved to the real reflect value by the
+        // host; the script holds it without inspecting its contents.
+        if is_opaque_type_name(name) {
             return Some(bs_vm::MemFieldKind::Opaque);
+        }
+        // `String` is a variable-length "fat pointer" value, not a leaf.
+        if name == "String" {
+            return Some(bs_vm::MemFieldKind::Str);
         }
         if !args.is_empty() {
             return None;
@@ -1096,6 +1127,9 @@ impl<'a> MirToVm<'a> {
         let name = self.def_map?.get(*def_id)?.name.as_str();
         if let Some(leaf) = LeafType::from_name(name) {
             return Some(bs_vm::PayloadSlot::Leaf(leaf));
+        }
+        if let Some(layout) = self.enum_field_layout(*def_id) {
+            return Some(bs_vm::PayloadSlot::Enum(layout));
         }
         self.mem_layout_of(Some(*def_id))
             .map(bs_vm::PayloadSlot::Struct)
@@ -1361,7 +1395,7 @@ impl<'a> MirToVm<'a> {
         };
         self.def_map
             .and_then(|dm| dm.get(*field_def))
-            .is_some_and(|d| d.name == "Handle")
+            .is_some_and(|d| is_opaque_type_name(&d.name))
     }
 
     /// Whether `func` is `AssetServer::load` — the special-cased method that
@@ -1396,6 +1430,32 @@ impl<'a> MirToVm<'a> {
                 .def_map
                 .and_then(|dm| dm.get(*type_def_id))
                 .is_some_and(|d| d.name == "Assets")
+    }
+
+    /// If `func` is a `ButtonInput[T]` query (`pressed`/`just_pressed`/
+    /// `just_released`), return its host-method id; else `None`. These lower to
+    /// `HostMethod` (poll the input resource) rather than a normal call.
+    fn button_input_method(&self, func: &Operand) -> Option<u32> {
+        let Operand::Method {
+            type_def_id,
+            method_name,
+        } = func
+        else {
+            return None;
+        };
+        let is_button_input = self
+            .def_map
+            .and_then(|dm| dm.get(*type_def_id))
+            .is_some_and(|d| d.name == "ButtonInput");
+        if !is_button_input {
+            return None;
+        }
+        match method_name.name.as_str() {
+            "pressed" => Some(crate::host_method::BUTTON_PRESSED),
+            "just_pressed" => Some(crate::host_method::BUTTON_JUST_PRESSED),
+            "just_released" => Some(crate::host_method::BUTTON_JUST_RELEASED),
+            _ => None,
+        }
     }
 
     /// The `DefId` of an operand's (named struct) type, following a place's base
@@ -1537,6 +1597,14 @@ fn literal_to_const(lit: &Literal) -> ConstValue {
 
 fn ty_to_val_type(ty: &Ty, def_map: Option<&bs_resolve::DefMap>) -> ValType {
     ty_to_val_type_opt(ty, def_map).unwrap_or(ValType::I32)
+}
+
+/// Whether a type name denotes an opaque value — held by the script as an arena
+/// slot (a whole reflect value) rather than read field-by-field or as a leaf.
+/// Covers asset handles and foreign string newtypes (`SmolStr`) whose internals
+/// the script can't yet inspect.
+fn is_opaque_type_name(name: &str) -> bool {
+    matches!(name, "Handle" | "SmolStr")
 }
 
 /// Resolve a numeric type's [`ValType`] by type name via the `DefMap`.

@@ -112,6 +112,24 @@ fn run_windowed(path: &std::path::Path) -> Result<(), String> {
     );
     app.insert_resource(asset_registry);
 
+    // Input events: bind script message names to Bevy's real input messages so a
+    // `reader motion: MouseMotion` consumes actual mouse movement (the plugin
+    // installs a per-frame bridge draining `Messages<M>` into the script buffer).
+    let mut messages = bs_runtime::NativeMessageRegistry::new();
+    messages.bind_message::<bevy::input::mouse::MouseMotion>("MouseMotion");
+    messages.bind_message::<bevy::input::mouse::MouseButtonInput>("MouseButtonInput");
+    messages.bind_message::<bevy::input::mouse::MouseWheel>("MouseWheel");
+    messages.bind_message::<bevy::input::keyboard::KeyboardInput>("KeyboardInput");
+    app.insert_resource(messages);
+
+    // Input polling: bind the `ButtonInput[T]` script type to Bevy's real
+    // `ButtonInput<T>` resources so `input.pressed(KeyCode::Space)` queries live
+    // key/mouse state.
+    let mut inputs = bs_runtime::NativeInputRegistry::new();
+    inputs.bind_button::<bevy::input::keyboard::KeyCode>("KeyCode");
+    inputs.bind_button::<bevy::input::mouse::MouseButton>("MouseButton");
+    app.insert_resource(inputs);
+
     for plugin in compiled.plugins {
         app.add_plugins(plugin);
     }

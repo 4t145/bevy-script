@@ -47,10 +47,11 @@ pub struct ScriptSystem {
     /// frames (the `ScriptSystem` is owned by the schedule), so each reader only
     /// sees messages written since it last read — mirroring Bevy's cursor.
     reader_cursors: std::collections::HashMap<u32, usize>,
-    /// Asset-type def id → script name, so `assets.load` (which carries the
-    /// asset type's def id as its key) can resolve the right loader in the
-    /// `NativeAssetRegistry` at run time. Empty when the module uses no assets.
-    asset_key_names: std::collections::HashMap<u32, String>,
+    /// Type def id → script name for every declared struct/enum, so run-time
+    /// host methods can resolve their def-id key against the native registries:
+    /// `assets.load`/`assets.add` (struct keys → `NativeAssetRegistry`) and
+    /// `input.pressed` (enum keys → `NativeInputRegistry`).
+    type_key_names: std::collections::HashMap<u32, String>,
     /// Assets added via `assets.add` during `run_unsafe`, inserted into their
     /// collections in `apply_deferred` (when `&mut World` is available).
     pending_asset_inserts: Vec<crate::host::PendingAssetInsert>,
@@ -81,16 +82,16 @@ impl ScriptSystem {
             pending_commands: Vec::new(),
             pending_messages: Vec::new(),
             reader_cursors: std::collections::HashMap::new(),
-            asset_key_names: std::collections::HashMap::new(),
+            type_key_names: std::collections::HashMap::new(),
             pending_asset_inserts: Vec::new(),
             last_run: Tick::new(0),
         }
     }
 
-    /// Record the asset-type def id → name map used to resolve `assets.load`
-    /// loaders at run time (see [`ScriptSystem::asset_key_names`]).
-    pub fn set_asset_key_names(&mut self, names: std::collections::HashMap<u32, String>) {
-        self.asset_key_names = names;
+    /// Record the type def id → name map used to resolve run-time host-method
+    /// keys against the native registries (see [`ScriptSystem::type_key_names`]).
+    pub fn set_type_key_names(&mut self, names: std::collections::HashMap<u32, String>) {
+        self.type_key_names = names;
     }
 
     /// Load each `reader` param's buffered messages into the arena as query
@@ -135,18 +136,35 @@ impl ScriptSystem {
         }
     }
 
-    /// Build and install the arena's asset-load hook, if this module uses
-    /// assets and the World has an `AssetServer` + `NativeAssetRegistry`. The
-    /// hook captures a cloned `AssetServer` and each asset type's loader, keyed
-    /// by the asset type's def id (the key `assets.load` codegen emits).
+    /// Build and install the arena's synchronous host-method hooks from the
+    /// World's native registries, keyed by each type's def id (the key codegen
+    /// emits): asset load/add (`NativeAssetRegistry`) and button-input polling
+    /// (`NativeInputRegistry`). Each hook is only installed if its registry and
+    /// backing resources are present; a module using neither installs nothing.
+    ///
+    /// # Safety
+    ///
+    /// `world` must grant read access to the native registries and their backing
+    /// resources (`AssetServer`, `ButtonInput<T>`).
+    unsafe fn install_host_method_hooks(&self, world: UnsafeWorldCell<'_>, host: &mut HostArena) {
+        if self.type_key_names.is_empty() {
+            return;
+        }
+        // SAFETY: caller guarantees access; each helper only reads the World.
+        unsafe {
+            self.install_asset_hooks(world, host);
+            self.install_button_poll_hook(world, host);
+        }
+    }
+
+    /// Install the `assets.load` loader and `assets.add` reserver hooks, if the
+    /// World has an `AssetServer` + `NativeAssetRegistry`. Loaders/reservers are
+    /// keyed by their source type's def id.
     ///
     /// # Safety
     ///
     /// `world` must grant read access to the `AssetServer` + `NativeAssetRegistry`.
-    unsafe fn install_asset_loader(&self, world: UnsafeWorldCell<'_>, host: &mut HostArena) {
-        if self.asset_key_names.is_empty() {
-            return;
-        }
+    unsafe fn install_asset_hooks(&self, world: UnsafeWorldCell<'_>, host: &mut HostArena) {
         // SAFETY: caller guarantees access; we only read these resources.
         let (Some(server), Some(assets)) = (unsafe {
             (
@@ -159,7 +177,7 @@ impl ScriptSystem {
         // Map each asset type's def id to its cloned loader.
         let mut loaders: std::collections::HashMap<u32, crate::native::AssetLoadFn> =
             std::collections::HashMap::new();
-        for (key, name) in &self.asset_key_names {
+        for (key, name) in &self.type_key_names {
             if let Some(loader) = assets.loader(name) {
                 loaders.insert(*key, loader);
             }
@@ -178,7 +196,7 @@ impl ScriptSystem {
         let world_ref = unsafe { world.world() };
         let mut reservers: std::collections::HashMap<u32, crate::native::AssetReserveFn> =
             std::collections::HashMap::new();
-        for (key, name) in &self.asset_key_names {
+        for (key, name) in &self.type_key_names {
             if let Some(reserver) = assets.make_reserver(name, world_ref) {
                 reservers.insert(*key, reserver);
             }
@@ -189,6 +207,42 @@ impl ScriptSystem {
                     .get(&key)
                     .ok_or_else(|| format!("no asset `add` binding for key {key}"))?;
                 Ok(reserver())
+            }));
+        }
+    }
+
+    /// Install the `input.pressed`/`just_pressed`/`just_released` poll hook, if
+    /// the World has a `NativeInputRegistry`. Each bound button type's poller is
+    /// built by snapshotting its `ButtonInput<T>` resource now (input state is
+    /// read at run start; the snapshot makes the poller `'static`, no World
+    /// borrow), keyed by the button type's def id.
+    ///
+    /// # Safety
+    ///
+    /// `world` must grant read access to the `NativeInputRegistry` + each bound
+    /// `ButtonInput<T>` resource.
+    unsafe fn install_button_poll_hook(&self, world: UnsafeWorldCell<'_>, host: &mut HostArena) {
+        // SAFETY: caller guarantees access; `make_poller` only reads the World.
+        let Some(inputs) = (unsafe { world.get_resource::<crate::native::NativeInputRegistry>() })
+        else {
+            return;
+        };
+        let world_ref = unsafe { world.world() };
+        let mut pollers: std::collections::HashMap<u32, crate::native::ButtonPollFn> =
+            std::collections::HashMap::new();
+        for (key, name) in &self.type_key_names {
+            if let Some(poller) = inputs.make_poller(name, world_ref) {
+                pollers.insert(*key, poller);
+            }
+        }
+        if !pollers.is_empty() {
+            host.set_button_input_poll(Box::new(move |method, key, button| {
+                let poller = pollers
+                    .get(&key)
+                    .ok_or_else(|| format!("no ButtonInput binding for key {key}"))?;
+                poller(method, button).ok_or_else(|| {
+                    "ButtonInput query: bad button value or unknown method".to_string()
+                })
             }));
         }
     }
@@ -275,12 +329,13 @@ impl System for ScriptSystem {
             self.load_reader_rows(world, &mut host);
         }
 
-        // 2c. Install the asset-load hook if the module uses assets: capture a
-        // cloned `AssetServer` + each asset type's loader, so `assets.load(path)`
-        // resolves synchronously during the run.
-        // SAFETY: same access guarantee; we only read the AssetServer + registry.
+        // 2c. Install the synchronous host-method hooks (asset load/add, button
+        // polling) from the World's native registries, so `assets.load(path)` /
+        // `assets.add(v)` / `input.pressed(k)` resolve during the run.
+        // SAFETY: same access guarantee; we only read the native registries and
+        // their backing resources.
         unsafe {
-            self.install_asset_loader(world, &mut host);
+            self.install_host_method_hooks(world, &mut host);
         }
 
         // 3. Run the chunk over the arena.
@@ -323,7 +378,7 @@ impl System for ScriptSystem {
                 return;
             };
             for insert in inserts {
-                let Some(name) = self.asset_key_names.get(&insert.source_key) else {
+                let Some(name) = self.type_key_names.get(&insert.source_key) else {
                     continue;
                 };
                 if let Err(e) = registry.insert_added(
