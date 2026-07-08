@@ -92,8 +92,10 @@ system orbit(
             orbit.pitch = orbit.pitch + m.delta.y * cfg.drag_speed;
         }
     }
-    // Clamp pitch to just under straight up/down so the view can't flip.
-    orbit.pitch = orbit.pitch.clamp(-1.5, 1.5);
+    // Clamp pitch to just shy of straight up/down (±π/2 ≈ 1.5708): at exactly
+    // vertical the camera sits over the origin and `looking_at`'s forward becomes
+    // parallel to `up`, degenerating the view. A hair under keeps it stable.
+    orbit.pitch = orbit.pitch.clamp(-1.55, 1.55);
 
     // Wheel zooms: scroll up shrinks the radius (move closer).
     for w in wheel {
