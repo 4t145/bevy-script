@@ -112,6 +112,22 @@ impl<'a> MirToVm<'a> {
                     self.chunk.push_op(Op::HostSetVariantDyn);
                     return;
                 }
+                // Assigning a whole struct value into a host-backed binding with
+                // no projection (`e.t = Transform { .. }` on a `&mut Transform`
+                // query row): the binding local *is* the component's `HostRef`, so
+                // a plain `LocalSet` would only rebind the local and never touch
+                // the World. Apply the built struct onto the ref via reflect.
+                if let Rvalue::Use(operand) = rvalue
+                    && place.projection.is_empty()
+                    && self.body.local_decls[place.local].host_backed
+                    && !self.operand_is_enum(operand)
+                    && let Some(layout) = self.mem_layout_of(self.place_struct_def_id(place))
+                {
+                    self.emit_host_ref(place);
+                    self.emit_operand(operand);
+                    self.chunk.push_op(Op::HostWriteStruct { layout });
+                    return;
+                }
                 self.emit_rvalue(rvalue);
                 self.emit_store_place(place);
             }
