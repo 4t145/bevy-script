@@ -123,6 +123,11 @@ plugin Scene {
     register resource OrbitConfig;
     init resource Orbit;
     init resource OrbitConfig;
+    // Bind the native Bevy input events so the readers receive real mouse
+    // motion / wheel — without these the per-frame bridge isn't installed and
+    // the readers stay empty.
+    register message MouseMotion;
+    register message MouseWheel;
     schedule Startup { system setup; }
     schedule Update { system orbit; }
 }
